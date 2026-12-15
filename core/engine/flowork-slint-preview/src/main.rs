@@ -3576,7 +3576,7 @@ mod tests {
     }
 
     #[test]
-    fn desktop_workflows_map_to_the_legacy_theme_tools() {
+    fn desktop_workflows_map_to_configured_commands() {
         let input = Path::new("/tmp/flowork-workflow-test.wav");
         let cases = [
             (
@@ -3605,14 +3605,6 @@ mod tests {
                 vec!["remove-bg".into(), input.display().to_string()],
             ),
             (6, "/opt/floworkos/bin/flowork-suno-cover", vec![]),
-            (
-                7,
-                "/usr/bin/python3",
-                vec![Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../bin/flowork-render-4k-studio")
-                    .display()
-                    .to_string()],
-            ),
             (8, "/opt/floworkos/bin/flowork-track-split", vec![]),
         ];
 
@@ -3622,6 +3614,32 @@ mod tests {
                 .expect("legacy workflow command should be configured");
             assert_eq!(command.get_program().to_string_lossy(), expected_program);
             assert_eq!(command_args(&command), expected_args);
+        }
+    }
+
+    #[test]
+    fn four_k_studio_workflow_reports_missing_launcher_or_uses_available_one() {
+        let installed_studio = Path::new("/opt/floworkos/bin/flowork-render-4k-studio");
+        let source_studio =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/flowork-render-4k-studio");
+        let command = build_spatial_workflow_command(7, None);
+
+        if installed_studio.is_file() {
+            let command = command.expect("installed 4K Studio launcher should be used");
+            assert_eq!(command.get_program(), installed_studio);
+            assert!(command_args(&command).is_empty());
+        } else if source_studio.is_file() {
+            let command = command.expect("source 4K Studio launcher should be used");
+            assert_eq!(command.get_program(), "/usr/bin/python3");
+            assert_eq!(
+                command_args(&command),
+                vec![source_studio.display().to_string()]
+            );
+        } else {
+            assert_eq!(
+                command.unwrap_err(),
+                "The Flowork 4K Render Studio launcher is not installed."
+            );
         }
     }
 
