@@ -14,9 +14,10 @@ drm = [
     "dep:signal-hook",
 ]
 drm-probe = ["smithay/backend_session_libseat", "smithay/backend_udev"]
+xwayland-compat = ["smithay/xwayland"]
 
 [dependencies]
-smithay = { version = "=0.7.0", default-features = false, features = ["backend_winit", "desktop", "wayland_frontend", "use_system_lib", "xwayland"] }
+smithay = { version = "=0.7.0", default-features = false, features = ["backend_winit", "desktop", "wayland_frontend", "use_system_lib"] }
 serde_json = "1"
 png = "0.18"
 signal-hook = { version = "0.3", optional = true }

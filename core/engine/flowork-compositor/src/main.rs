@@ -3,9 +3,9 @@ use std::{
     error::Error,
     fs,
     io::{self, BufRead, BufReader, Read, Write},
-    os::unix::{fs::PermissionsExt, io::OwnedFd, net::UnixListener},
+    os::unix::{fs::PermissionsExt, net::UnixListener},
     path::PathBuf,
-    process::{Child, Command, Stdio},
+    process::{Child, Command},
     sync::Arc,
     thread,
     time::{Duration, Instant},
@@ -17,6 +17,8 @@ use signal_hook::{
     consts::signal::{SIGINT, SIGTERM},
     flag as signal_flag,
 };
+#[cfg(feature = "xwayland-compat")]
+use smithay::wayland::selection::SelectionTarget;
 use smithay::{
     backend::{
         allocator::{dmabuf::Dmabuf, Fourcc},
@@ -62,7 +64,6 @@ use smithay::{
         winit::{dpi::LogicalSize, platform::pump_events::PumpStatus, window::WindowAttributes},
     },
     utils::{Buffer, Logical, Point, Rectangle, Serial, Size, Transform},
-    wayland::selection::SelectionTarget,
     wayland::{
         buffer::BufferHandler,
         compositor::{self, CompositorClientState, CompositorHandler, CompositorState},
@@ -81,13 +82,20 @@ use smithay::{
             XdgShellState, XdgToplevelSurfaceData,
         },
         shm::{ShmHandler, ShmState},
-        xwayland_shell::{XWaylandShellHandler, XWaylandShellState},
     },
+};
+#[cfg(feature = "xwayland-compat")]
+use smithay::{
+    wayland::xwayland_shell::{XWaylandShellHandler, XWaylandShellState},
     xwayland::{
         xwm::{Reorder, ResizeEdge, XwmId},
         X11Surface, X11Wm, XWayland, XWaylandClientData, XWaylandEvent, XwmHandler,
     },
 };
+#[cfg(feature = "xwayland-compat")]
+use std::os::unix::io::OwnedFd;
+#[cfg(feature = "xwayland-compat")]
+use std::process::Stdio;
 use tracing::{info, warn};
 
 const TOP_PANEL_HEIGHT: i32 = 50;
@@ -494,7 +502,9 @@ struct FloworkState {
     compositor_state: CompositorState,
     shm_state: ShmState,
     xdg_shell_state: XdgShellState,
+    #[cfg(feature = "xwayland-compat")]
     xwayland_shell_state: XWaylandShellState,
+    #[cfg(feature = "xwayland-compat")]
     xwm: Option<X11Wm>,
     dmabuf_state: DmabufState,
     _dmabuf_global: DmabufGlobal,
@@ -665,6 +675,7 @@ fn centered_window_location(
         .into()
 }
 
+#[cfg(feature = "xwayland-compat")]
 fn clamp_window_location(
     work_area: Rectangle<i32, Logical>,
     location: Point<i32, Logical>,
@@ -1058,6 +1069,7 @@ impl FloworkState {
         Ok(())
     }
 
+    #[cfg(feature = "xwayland-compat")]
     fn map_x11_window(&mut self, surface: X11Surface, location: Option<Point<i32, Logical>>) {
         let existing_window = self
             .space
@@ -1133,6 +1145,7 @@ impl FloworkState {
         }
     }
 
+    #[cfg(feature = "xwayland-compat")]
     fn unmap_x11_window(&mut self, surface: &X11Surface) {
         let window = self
             .space
@@ -1173,6 +1186,7 @@ impl FloworkState {
                 }
                 let surface = window.wl_surface()?;
                 let state = self.window_states.get(id);
+                #[cfg(feature = "xwayland-compat")]
                 let (title, app_id) = if let Some(x11_surface) = window.x11_surface() {
                     let title = x11_surface.title();
                     let app_id = x11_surface.class();
@@ -1188,6 +1202,16 @@ impl FloworkState {
                         (attributes.title.clone(), attributes.app_id.clone())
                     })
                 };
+                #[cfg(not(feature = "xwayland-compat"))]
+                let (title, app_id) = compositor::with_states(&surface, |states| {
+                    let attributes = states
+                        .data_map
+                        .get::<XdgToplevelSurfaceData>()
+                        .expect("xdg_toplevel surface has role attributes")
+                        .lock()
+                        .expect("xdg_toplevel attributes lock is not poisoned");
+                    (attributes.title.clone(), attributes.app_id.clone())
+                });
                 let app_id = app_id
                     .filter(|value| !value.trim().is_empty())
                     .unwrap_or_else(|| {
@@ -1301,13 +1325,22 @@ impl FloworkState {
                             pending.bounds = None;
                         });
                         toplevel.send_configure();
-                    } else if let Some(x11_surface) = window.x11_surface() {
+                    }
+                    #[cfg(feature = "xwayland-compat")]
+                    if window.toplevel().is_none() {
+                        let x11_surface = window
+                            .x11_surface()
+                            .ok_or_else(|| "Application window is no longer open.".to_string())?;
                         x11_surface
                             .set_maximized(false)
                             .map_err(|error| format!("Could not restore X11 window: {error}"))?;
                         x11_surface.configure(Some(geometry)).map_err(|error| {
                             format!("Could not resize restored X11 window: {error}")
                         })?;
+                    }
+                    #[cfg(not(feature = "xwayland-compat"))]
+                    if window.toplevel().is_none() {
+                        return Err("Application window is no longer open.".to_string());
                     }
                     self.space.map_element(window, geometry.loc, true);
                     if let Some(state) = self.window_states.get_mut(&id) {
@@ -1326,7 +1359,12 @@ impl FloworkState {
                             pending.bounds = Some(work_area.size);
                         });
                         toplevel.send_configure();
-                    } else if let Some(x11_surface) = window.x11_surface() {
+                    }
+                    #[cfg(feature = "xwayland-compat")]
+                    if window.toplevel().is_none() {
+                        let x11_surface = window
+                            .x11_surface()
+                            .ok_or_else(|| "Application window is no longer open.".to_string())?;
                         x11_surface
                             .set_maximized(true)
                             .map_err(|error| format!("Could not maximize X11 window: {error}"))?;
@@ -1335,6 +1373,10 @@ impl FloworkState {
                             .map_err(|error| {
                                 format!("Could not resize maximized X11 window: {error}")
                             })?;
+                    }
+                    #[cfg(not(feature = "xwayland-compat"))]
+                    if window.toplevel().is_none() {
+                        return Err("Application window is no longer open.".to_string());
                     }
                     self.space.map_element(window, work_area.loc, true);
                     if let Some(state) = self.window_states.get_mut(&id) {
@@ -1348,14 +1390,15 @@ impl FloworkState {
             "close" => {
                 if let Some(toplevel) = window.toplevel() {
                     toplevel.send_close();
-                    Ok(())
-                } else if let Some(x11_surface) = window.x11_surface() {
-                    x11_surface
-                        .close()
-                        .map_err(|error| format!("Could not close X11 window: {error}"))
-                } else {
-                    Err("Application window is no longer open.".to_string())
+                    return Ok(());
                 }
+                #[cfg(feature = "xwayland-compat")]
+                if let Some(x11_surface) = window.x11_surface() {
+                    return x11_surface
+                        .close()
+                        .map_err(|error| format!("Could not close X11 window: {error}"));
+                }
+                Err("Application window is no longer open.".to_string())
             }
             _ => Err("Unsupported nested window action.".to_string()),
         }
@@ -1900,12 +1943,22 @@ impl CompositorHandler for FloworkState {
     }
 
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
-        if let Some(state) = client.get_data::<WaylandClientState>() {
-            &state.compositor_state
-        } else {
+        #[cfg(feature = "xwayland-compat")]
+        {
+            if let Some(state) = client.get_data::<WaylandClientState>() {
+                &state.compositor_state
+            } else {
+                &client
+                    .get_data::<XWaylandClientData>()
+                    .expect("client was not initialized as a Wayland or XWayland client")
+                    .compositor_state
+            }
+        }
+        #[cfg(not(feature = "xwayland-compat"))]
+        {
             &client
-                .get_data::<XWaylandClientData>()
-                .expect("client was not initialized as a Wayland or XWayland client")
+                .get_data::<WaylandClientState>()
+                .expect("client was not initialized as a Wayland client")
                 .compositor_state
         }
     }
@@ -2334,6 +2387,7 @@ impl XdgShellHandler for FloworkState {
     }
 }
 
+#[cfg(feature = "xwayland-compat")]
 impl XWaylandShellHandler for FloworkState {
     fn xwayland_shell_state(&mut self) -> &mut XWaylandShellState {
         &mut self.xwayland_shell_state
@@ -2346,6 +2400,7 @@ impl XWaylandShellHandler for FloworkState {
     }
 }
 
+#[cfg(feature = "xwayland-compat")]
 impl XwmHandler for FloworkState {
     fn xwm_state(&mut self, _xwm: XwmId) -> &mut X11Wm {
         self.xwm
@@ -2460,6 +2515,7 @@ delegate_output!(FloworkState);
 delegate_seat!(FloworkState);
 delegate_shm!(FloworkState);
 delegate_xdg_shell!(FloworkState);
+#[cfg(feature = "xwayland-compat")]
 smithay::delegate_xwayland_shell!(FloworkState);
 
 fn create_wayland_loop(
@@ -2509,6 +2565,7 @@ fn create_state(
     let dmabuf_global = dmabuf_state
         .create_global::<FloworkState>(display_handle, backend.renderer().dmabuf_formats());
     let xdg_shell_state = XdgShellState::new::<FloworkState>(display_handle);
+    #[cfg(feature = "xwayland-compat")]
     let xwayland_shell_state = XWaylandShellState::new::<FloworkState>(display_handle);
     let output_manager_state =
         OutputManagerState::new_with_xdg_output::<FloworkState>(display_handle);
@@ -2594,7 +2651,9 @@ fn create_state(
         compositor_state,
         shm_state,
         xdg_shell_state,
+        #[cfg(feature = "xwayland-compat")]
         xwayland_shell_state,
+        #[cfg(feature = "xwayland-compat")]
         xwm: None,
         dmabuf_state,
         _dmabuf_global: dmabuf_global,
@@ -2649,6 +2708,7 @@ fn create_state(
     Ok((state, ipc_socket_cleanup))
 }
 
+#[cfg(feature = "xwayland-compat")]
 fn start_xwayland(
     display_handle: &DisplayHandle,
     loop_handle: &LoopHandle<'static, FloworkState>,
@@ -2693,6 +2753,7 @@ fn start_xwayland(
     Ok(())
 }
 
+#[cfg(feature = "xwayland-compat")]
 fn start_xwayland_if_available(
     display_handle: &DisplayHandle,
     loop_handle: &LoopHandle<'static, FloworkState>,
@@ -2716,18 +2777,22 @@ fn start_xwayland_if_available(
     }
 }
 
+#[cfg(feature = "xwayland-compat")]
 fn xwayland_compatibility_enabled() -> bool {
     xwayland_compatibility_enabled_in(std::env::var_os("FLOWORK_ENABLE_XWAYLAND").as_deref())
 }
 
+#[cfg(feature = "xwayland-compat")]
 fn xwayland_compatibility_enabled_in(value: Option<&std::ffi::OsStr>) -> bool {
     value == Some(std::ffi::OsStr::new("1"))
 }
 
+#[cfg(feature = "xwayland-compat")]
 fn xwayland_executable_available() -> bool {
     xwayland_executable_available_in(std::env::var_os("PATH").as_deref())
 }
 
+#[cfg(feature = "xwayland-compat")]
 fn xwayland_executable_available_in(path: Option<&std::ffi::OsStr>) -> bool {
     path.is_some_and(|path| {
         std::env::split_paths(path)
@@ -2738,6 +2803,15 @@ fn xwayland_executable_available_in(path: Option<&std::ffi::OsStr>) -> bool {
                 })
             })
     })
+}
+
+#[cfg(not(feature = "xwayland-compat"))]
+fn start_xwayland_if_available(
+    _display_handle: &DisplayHandle,
+    _loop_handle: &LoopHandle<'static, FloworkState>,
+) -> bool {
+    info!("XWayland support is not compiled; build with --features xwayland-compat to enable it.");
+    false
 }
 
 fn copy_winit_frame(
@@ -3352,6 +3426,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "xwayland-compat")]
     use std::os::unix::ffi::OsStrExt;
 
     #[test]
@@ -3458,6 +3533,7 @@ mod tests {
         ));
     }
 
+    #[cfg(feature = "xwayland-compat")]
     #[test]
     fn missing_or_non_executable_xwayland_is_not_reported_as_available() {
         let directory = std::env::temp_dir().join(format!(
@@ -3485,6 +3561,7 @@ mod tests {
         fs::remove_dir_all(directory).expect("temporary test directory should be removed");
     }
 
+    #[cfg(feature = "xwayland-compat")]
     #[test]
     fn xwayland_compatibility_requires_explicit_opt_in() {
         assert!(!xwayland_compatibility_enabled_in(None));
@@ -3780,6 +3857,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "xwayland-compat")]
     fn popup_and_override_redirect_locations_stay_inside_the_work_area() {
         let work_area = Rectangle::new((80, 50).into(), (1280, 670).into());
         assert_eq!(
