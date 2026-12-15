@@ -26,3 +26,6 @@ zip = { version = "0.6.6", default-features = false, features = ["deflate"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"
+
+[patch.crates-io]
+i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
