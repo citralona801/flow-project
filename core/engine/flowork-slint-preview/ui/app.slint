@@ -103,7 +103,7 @@ export component MainWindow inherits Window {
     background: FloworkTheme.desktop-bg;
 
     property <length> top-bar-height: max(42px, min(50px, root.height * 0.052));
-    property <float> spatial-scale: min(1.0, max(root.width / 2560px, root.height / 1080px));
+    property <float> spatial-scale: min(1.0, min(root.width / 2560px, root.height / 1080px));
     property <length> spatial-stage-x: (root.width - 2560px * root.spatial-scale) / 2;
     property <length> spatial-stage-y: (root.height - 1080px * root.spatial-scale) / 2;
     property <length> launcher-width: 1044px * root.spatial-scale;

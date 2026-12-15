@@ -1,7 +1,7 @@
 use std::{
+    ffi::OsString,
     io::{BufRead, BufReader, Read, Write},
     os::unix::net::UnixStream,
-    ffi::OsString,
     time::Duration,
 };
 

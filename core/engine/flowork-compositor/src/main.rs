@@ -522,6 +522,14 @@ enum NestedIpcRequest<'a> {
     Invalid,
 }
 
+fn header_input_height(menu_open: bool) -> f64 {
+    if menu_open {
+        HEADER_MENU_OPEN_INPUT_HEIGHT
+    } else {
+        HEADER_MENU_CLOSED_INPUT_HEIGHT
+    }
+}
+
 fn parse_nested_ipc_request(request: &str) -> NestedIpcRequest<'_> {
     let mut fields = request.split('\t');
     match (fields.next(), fields.next(), fields.next(), fields.next()) {
@@ -1068,6 +1076,7 @@ impl FloworkState {
             None => requested_location,
         };
         self.space.map_element(window.clone(), location, true);
+        self.raise_header_shell_window();
         info!(
             "Mapped X11 window {} ({}) at {},{}",
             surface.window_id(),
@@ -1194,6 +1203,7 @@ impl FloworkState {
                     .map(|surface| surface.into_owned())
                     .ok_or_else(|| "Application surface is no longer open.".to_string())?;
                 self.space.map_element(window, location, true);
+                self.raise_header_shell_window();
                 let keyboard = self
                     .seat
                     .get_keyboard()
@@ -1297,17 +1307,26 @@ impl FloworkState {
 
     fn set_header_menu_open(&mut self, open: bool) -> Result<(), String> {
         if open {
-            let header = self
-                .space
-                .elements()
-                .find(|window| self.is_header_shell_window(window))
-                .cloned()
-                .ok_or_else(|| "Flowork header surface is not mapped.".to_string())?;
-            self.space.raise_element(&header, true);
+            if !self.raise_header_shell_window() {
+                return Err("Flowork header surface is not mapped.".to_string());
+            }
         }
         self.header_menu_open = open;
         self.refresh_pointer_focus();
         Ok(())
+    }
+
+    fn raise_header_shell_window(&mut self) -> bool {
+        let Some(header) = self
+            .space
+            .elements()
+            .find(|window| self.is_header_shell_window(window))
+            .cloned()
+        else {
+            return false;
+        };
+        self.space.raise_element(&header, true);
+        true
     }
 
     fn new_window_location(&self) -> Point<i32, Logical> {
@@ -1388,11 +1407,7 @@ impl FloworkState {
             let window_location = self.space.element_location(window)?;
             let render_location = window_location - window.geometry().loc;
             if self.is_header_shell_window(window) {
-                let input_height = if self.header_menu_open {
-                    HEADER_MENU_OPEN_INPUT_HEIGHT
-                } else {
-                    HEADER_MENU_CLOSED_INPUT_HEIGHT
-                };
+                let input_height = header_input_height(self.header_menu_open);
                 if location.y - f64::from(render_location.y) >= input_height {
                     return None;
                 }
@@ -1602,6 +1617,7 @@ impl FloworkState {
                 if event.state() == BackendButtonState::Pressed {
                     if let Some((ref window, _, _)) = under {
                         self.space.raise_element(window, true);
+                        self.raise_header_shell_window();
                         keyboard_focus = window.wl_surface().map(|surface| surface.into_owned());
                     }
                 }
@@ -1868,6 +1884,7 @@ impl XdgShellHandler for FloworkState {
             info!("Mapping xdg_toplevel at {},{}", location.x, location.y);
         }
         self.space.map_element(window, location, true);
+        self.raise_header_shell_window();
         if let Some(surface) = focus_surface {
             let keyboard = self
                 .seat
@@ -2572,11 +2589,43 @@ fn write_winit_frame(
         }
     }
 
-    let file = fs::File::create(path)?;
-    let mut encoder = png::Encoder::new(file, output_size.w as u32, output_size.h as u32);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header()?.write_image_data(&rgba)?;
+    write_png_atomically(output_size.w as u32, output_size.h as u32, &rgba, path)
+}
+
+fn write_png_atomically(
+    width: u32,
+    height: u32,
+    pixels: &[u8],
+    path: &std::path::Path,
+) -> Result<(), Box<dyn Error>> {
+    let temporary_path = path.with_extension("png.partial");
+    let write_result = (|| {
+        let file = fs::File::create(&temporary_path)?;
+        let mut encoder = png::Encoder::new(file, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header()?.write_image_data(pixels)?;
+        Ok::<(), Box<dyn Error>>(())
+    })();
+
+    if let Err(error) = write_result {
+        if let Err(cleanup_error) = fs::remove_file(&temporary_path) {
+            if cleanup_error.kind() != io::ErrorKind::NotFound {
+                warn!("Could not clean up incomplete screenshot: {cleanup_error}");
+            }
+        }
+        return Err(error);
+    }
+
+    if let Err(error) = fs::rename(&temporary_path, path) {
+        if let Err(cleanup_error) = fs::remove_file(&temporary_path) {
+            if cleanup_error.kind() != io::ErrorKind::NotFound {
+                warn!("Could not clean up incomplete screenshot: {cleanup_error}");
+            }
+        }
+        return Err(error.into());
+    }
+
     Ok(())
 }
 
@@ -3061,6 +3110,43 @@ mod tests {
     use std::os::unix::ffi::OsStrExt;
 
     #[test]
+    fn screenshots_are_published_only_after_png_encoding_finishes() {
+        let directory = std::env::temp_dir().join(format!(
+            "flowork-screenshot-atomic-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("system clock should be after Unix epoch")
+                .as_nanos()
+        ));
+        fs::create_dir(&directory).expect("temporary test directory should be created");
+
+        let path = directory.join("capture.png");
+        let pixels = [255, 0, 0, 255];
+        write_png_atomically(1, 1, &pixels, &path)
+            .expect("PNG screenshot should be written atomically");
+
+        assert!(path.is_file());
+        assert!(!path.with_extension("png.partial").exists());
+        let decoder = png::Decoder::new(BufReader::new(
+            fs::File::open(&path).expect("screenshot should open"),
+        ));
+        let mut reader = decoder.read_info().expect("PNG should be complete");
+        let mut decoded = vec![
+            0;
+            reader
+                .output_buffer_size()
+                .expect("PNG output buffer size should be known")
+        ];
+        let frame = reader
+            .next_frame(&mut decoded)
+            .expect("PNG pixels should be readable");
+        assert_eq!(&decoded[..frame.buffer_size()], pixels);
+
+        fs::remove_dir_all(directory).expect("temporary test directory should be removed");
+    }
+
+    #[test]
     fn nested_ipc_accepts_logout_without_arguments() {
         assert!(matches!(
             parse_nested_ipc_request("logout"),
@@ -3102,6 +3188,12 @@ mod tests {
             parse_nested_ipc_request("header-menu\ttrue"),
             NestedIpcRequest::Invalid
         ));
+    }
+
+    #[test]
+    fn header_input_region_tracks_menu_visibility() {
+        assert_eq!(header_input_height(false), 112.0);
+        assert_eq!(header_input_height(true), 244.0);
     }
 
     #[test]

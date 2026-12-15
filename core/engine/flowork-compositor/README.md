@@ -219,10 +219,19 @@ session and returns to the tty1 login shell. The compositor
 creates a private Unix socket in `XDG_RUNTIME_DIR` (mode `0600`) and
 passes its path as
 `FLOWORK_NESTED_IPC_SOCKET`. The newline-delimited protocol accepts `list`,
-`focus<TAB><window-id>`, `close<TAB><window-id>`, and `logout`; responses are
-JSON. The shell uses it to populate the running-app strip and focus or close
-nested applications, or to request a clean desktop logout. The shell itself
-is excluded from the list.
+`focus<TAB><window-id>`, `close<TAB><window-id>`,
+`header-menu<TAB>open|closed`, and `logout`; responses are JSON. The shell uses
+it to populate the running-app strip and focus or close nested applications,
+request a clean desktop logout, and tell Smithay when its header menu is open.
+Smithay keeps the header above mapped or focused windows, and routes pointer
+input to it only within the visible menu height (112 logical pixels closed,
+244 open), allowing clicks below it to reach underlying windows. The shell
+itself is excluded from the list. The window
+tracker has no `wmctrl`/`xprop` fallback; missing or unavailable compositor IPC
+is reported explicitly.
+Capture requests return the final runtime path immediately; the PNG becomes
+visible there only after encoding finishes and the compositor atomically
+renames the completed temporary file into place.
 
 If XWayland cannot be started, the compositor still launches the shell as a
 native Wayland client without an X11 display; X11 applications are unavailable
@@ -239,8 +248,10 @@ X11 desktop.
 The fullscreen shell was runtime-tested: searching for Alacritty and pressing
 Enter launched it on the nested socket, where it mapped above the shell.
 The IPC list, focus, and close actions were also runtime-tested against a
-nested Alacritty window. Closing the compositor window normally stops the
-shell child and removes both private sockets.
+nested Alacritty window. The header menu IPC and capture request were
+runtime-tested; menu input-height boundaries are unit tested. Closing the
+compositor window normally stops the shell child and removes both private
+sockets.
 
 ### Session-preserving restart
 

@@ -30,6 +30,9 @@ Screenshot meminta output frame langsung dari compositor Smithay melalui IPC
 Wayland privat, menyimpan PNG, lalu melampirkannya ke pesan berikutnya. Tombol panah
 atas/bawah di sisi riwayat menggulir percakapan panjang. Jalur screenshot ini aktif
 saat shell berjalan di dalam compositor Smithay Flowork; tidak ada fallback GTK/X11.
+Window tracker dan status input menu header juga memakai IPC privat Smithay saja;
+operasi window melaporkan error bila socket compositor tidak tersedia, tanpa
+fallback `wmctrl`/`xprop`.
 Kontrol Chats/Connector/Voice/New, judul `Session: ...`, dan notifikasi disembunyikan
 saat panel riwayat ditutup, sedangkan input ringkas untuk membuka chat kembali tetap
 tersedia. Panel atas dan chat lama disembunyikan agar tidak menimpa tema.
