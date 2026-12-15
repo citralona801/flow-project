@@ -14,6 +14,12 @@ buffer age. On NVIDIA nested Wayland, `eglQuerySurface(EGL_BUFFER_AGE_EXT)`
 intermittently returned `EGL_BAD_SURFACE`; using age `0` avoids that query and
 keeps rendering correct at the cost of repainting the full output each frame.
 
+The `nested-winit` Cargo feature is enabled by default for development and
+continues to provide the nested test backend. Production DRM builds should
+disable default features: this excludes Winit and its X11-related dependencies
+from the compositor's dependency graph while keeping Smithay's DRM/EGL/GLES
+renderer enabled.
+
 ## Optional DRM preflight
 
 The compositor still defaults to the Winit nested backend. An opt-in,
@@ -56,9 +62,20 @@ confirmation, and arms a recovery timer for TTY7 before starting the compositor.
 Do not invoke the DRM compositor directly on a live display: direct invocation
 does not arm a recovery timer.
 
-Build both binaries beforehand with `cargo build --release --features drm
---bin flowork-compositor` and
-`cargo build --release --features drm-probe --bin flowork-drm-probe`.
+Build the DRM compositor without the nested Winit/X11 dependency path:
+
+```sh
+cargo build --release --no-default-features --features drm \
+  --bin flowork-compositor
+```
+
+Build the companion preflight binary with:
+
+```sh
+cargo build --release --no-default-features --features drm-probe \
+  --bin flowork-drm-probe
+```
+
 Do not launch either from `tty1`, a terminal emulator, or a systemd unit. Both
 programs reject other contexts; the probe only opens and closes DRM devices
 through libseat and never modesets. After preflight succeeds, compositor startup

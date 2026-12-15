@@ -5,19 +5,23 @@ edition = "2021"
 publish = false
 
 [features]
+default = ["nested-winit"]
+nested-winit = ["smithay/backend_winit"]
 drm = [
     "smithay/backend_drm",
+    "smithay/backend_egl",
     "smithay/backend_gbm",
     "smithay/backend_libinput",
     "smithay/backend_session_libseat",
     "smithay/backend_udev",
+    "smithay/renderer_gl",
     "dep:signal-hook",
 ]
 drm-probe = ["smithay/backend_session_libseat", "smithay/backend_udev"]
 xwayland-compat = ["smithay/xwayland"]
 
 [dependencies]
-smithay = { version = "=0.7.0", default-features = false, features = ["backend_winit", "desktop", "wayland_frontend", "use_system_lib"] }
+smithay = { version = "=0.7.0", default-features = false, features = ["desktop", "wayland_frontend", "use_system_lib"] }
 serde_json = "1"
 png = "0.18"
 signal-hook = { version = "0.3", optional = true }

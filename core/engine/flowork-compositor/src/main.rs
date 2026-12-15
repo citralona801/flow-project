@@ -1,3 +1,5 @@
+#[cfg(feature = "nested-winit")]
+use std::thread;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     error::Error,
@@ -7,7 +9,6 @@ use std::{
     path::PathBuf,
     process::{Child, Command},
     sync::Arc,
-    thread,
     time::{Duration, Instant},
 };
 
@@ -17,8 +18,19 @@ use signal_hook::{
     consts::signal::{SIGINT, SIGTERM},
     flag as signal_flag,
 };
+#[cfg(feature = "nested-winit")]
+use smithay::backend::renderer::{damage::OutputDamageTracker, gles::GlesTarget};
+#[cfg(feature = "nested-winit")]
+use smithay::output::Subpixel;
 #[cfg(feature = "xwayland-compat")]
 use smithay::wayland::selection::SelectionTarget;
+#[cfg(feature = "nested-winit")]
+use smithay::{
+    backend::winit::{self, WinitEvent, WinitGraphicsBackend},
+    reexports::winit::{
+        dpi::LogicalSize, platform::pump_events::PumpStatus, window::WindowAttributes,
+    },
+};
 use smithay::{
     backend::{
         allocator::{dmabuf::Dmabuf, Fourcc},
@@ -28,12 +40,10 @@ use smithay::{
             PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
         },
         renderer::{
-            damage::OutputDamageTracker,
-            gles::{GlesMapping, GlesRenderer, GlesTarget},
+            gles::{GlesMapping, GlesRenderer},
             utils::on_commit_buffer_handler,
             ExportMem, ImportDma, ImportEgl, ImportMemWl, TextureMapping,
         },
-        winit::{self, WinitEvent, WinitGraphicsBackend},
     },
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
     delegate_xdg_shell,
@@ -50,7 +60,7 @@ use smithay::{
         },
         Seat, SeatHandler, SeatState,
     },
-    output::{Mode, Output, PhysicalProperties, Subpixel},
+    output::{Mode, Output, PhysicalProperties},
     reexports::{
         calloop::{
             generic::Generic, EventLoop, Interest, LoopHandle, Mode as CalloopMode, PostAction,
@@ -61,7 +71,6 @@ use smithay::{
             protocol::{wl_buffer::WlBuffer, wl_pointer, wl_surface::WlSurface},
             Client, Display, DisplayHandle, Resource,
         },
-        winit::{dpi::LogicalSize, platform::pump_events::PumpStatus, window::WindowAttributes},
     },
     utils::{Buffer, Logical, Point, Rectangle, Serial, Size, Transform},
     wayland::{
@@ -526,6 +535,7 @@ struct FloworkState {
     input_serials: VecDeque<(Serial, WlSurface)>,
     output: Output,
     space: Space<Window>,
+    #[cfg(feature = "nested-winit")]
     damage_tracker: OutputDamageTracker,
     shell_pid: Option<u32>,
     shell_executable: Option<std::ffi::OsString>,
@@ -611,6 +621,7 @@ struct DrmBackend {
 
 #[allow(clippy::large_enum_variant)]
 enum GraphicsBackend {
+    #[cfg(feature = "nested-winit")]
     Winit(WinitGraphicsBackend<GlesRenderer>),
     #[cfg(feature = "drm")]
     Drm(DrmBackend),
@@ -619,9 +630,19 @@ enum GraphicsBackend {
 impl GraphicsBackend {
     fn renderer(&mut self) -> &mut GlesRenderer {
         match self {
+            #[cfg(feature = "nested-winit")]
             Self::Winit(backend) => backend.renderer(),
             #[cfg(feature = "drm")]
             Self::Drm(backend) => &mut backend.renderer,
+        }
+    }
+
+    #[cfg(feature = "drm")]
+    fn drm_backend_mut(&mut self) -> Option<&mut DrmBackend> {
+        match self {
+            #[cfg(feature = "nested-winit")]
+            Self::Winit(_) => None,
+            Self::Drm(backend) => Some(backend),
         }
     }
 }
@@ -1480,7 +1501,7 @@ impl FloworkState {
                 self.pending_screenshot = Some(path.clone());
                 #[cfg(feature = "drm")]
                 {
-                    if let GraphicsBackend::Drm(backend) = &mut self.backend {
+                    if let Some(backend) = self.backend.drm_backend_mut() {
                         backend.output.reset_buffers();
                     }
                 }
@@ -2576,6 +2597,7 @@ fn create_state(
     seat.add_keyboard(XkbConfig::default(), 200, 25)?;
     let mut space = Space::default();
     space.map_output(&output, (0, 0));
+    #[cfg(feature = "nested-winit")]
     let damage_tracker = OutputDamageTracker::from_output(&output);
     let shell_executable = std::env::var_os("FLOWORK_SHELL_EXECUTABLE");
     let mut ipc_socket_cleanup = None;
@@ -2692,6 +2714,7 @@ fn create_state(
         input_serials: VecDeque::new(),
         output,
         space,
+        #[cfg(feature = "nested-winit")]
         damage_tracker,
         shell_pid: None,
         shell_executable,
@@ -2814,6 +2837,7 @@ fn start_xwayland_if_available(
     false
 }
 
+#[cfg(feature = "nested-winit")]
 fn copy_winit_frame(
     renderer: &mut GlesRenderer,
     framebuffer: &GlesTarget<'_>,
@@ -2898,6 +2922,7 @@ fn write_png_atomically(
     Ok(())
 }
 
+#[cfg(feature = "nested-winit")]
 fn run_winit() -> Result<(), Box<dyn Error>> {
     let (mut event_loop, display_handle, socket_name) = create_wayland_loop()?;
     let loop_handle = event_loop.handle();
@@ -3068,7 +3093,7 @@ fn render_drm_frame(state: &mut FloworkState, frame_time: Duration) -> Result<()
         }
         CursorImageStatus::Hidden | CursorImageStatus::Named(_) => None,
     };
-    let GraphicsBackend::Drm(backend) = &mut state.backend else {
+    let Some(backend) = state.backend.drm_backend_mut() else {
         return Err("The DRM frame loop received a non-DRM backend.".into());
     };
     if !backend.active || backend.frame_pending {
@@ -3205,7 +3230,7 @@ fn run_drm(timeout: Option<Duration>, launch_mode: DrmLaunchMode) -> Result<(), 
     let mut input_context = startup.input_context;
     let session_token =
         loop_handle.insert_source(startup.session_notifier, move |event, _, state| {
-            let GraphicsBackend::Drm(backend) = &mut state.backend else {
+            let Some(backend) = state.backend.drm_backend_mut() else {
                 return;
             };
             match event {
@@ -3237,7 +3262,7 @@ fn run_drm(timeout: Option<Duration>, launch_mode: DrmLaunchMode) -> Result<(), 
     let device_token =
         loop_handle.insert_source(startup.device_notifier, |event, _, state| match event {
             DrmEvent::VBlank(crtc) => {
-                let GraphicsBackend::Drm(backend) = &mut state.backend else {
+                let Some(backend) = state.backend.drm_backend_mut() else {
                     return;
                 };
                 if crtc == backend.output.crtc() {
@@ -3298,6 +3323,7 @@ fn run_drm(timeout: Option<Duration>, launch_mode: DrmLaunchMode) -> Result<(), 
             backend.output_manager.pause();
             (backend._session.clone(), backend.device_fd.clone())
         }
+        #[cfg(feature = "nested-winit")]
         GraphicsBackend::Winit(_) => {
             return Err("The DRM runner lost ownership of its DRM backend.".into());
         }
@@ -3366,7 +3392,10 @@ fn parse_run_mode(args: &[String]) -> Result<RunMode, Box<dyn Error>> {
     }
 
     match (backend.unwrap_or("winit"), timeout_secs, login_session) {
-        ("winit", None, false) => Ok(RunMode::Winit),
+        ("winit", None, false) if cfg!(feature = "nested-winit") => Ok(RunMode::Winit),
+        ("winit", None, false) => {
+            Err("The Winit backend is not enabled; rebuild with --features nested-winit.".into())
+        }
         ("winit", Some(_), _) => Err("--timeout-seconds is only valid with --backend drm.".into()),
         ("winit", None, true) => Err("--session is only valid with --backend drm.".into()),
         ("drm", Some(seconds), false) => Ok(RunMode::Drm {
@@ -3394,7 +3423,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt().with_target(false).init();
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match parse_run_mode(&args)? {
-        RunMode::Winit => run_winit(),
+        RunMode::Winit => {
+            #[cfg(feature = "nested-winit")]
+            {
+                run_winit()
+            }
+            #[cfg(not(feature = "nested-winit"))]
+            {
+                Err(
+                    "The Winit backend is not enabled; rebuild with --features nested-winit."
+                        .into(),
+                )
+            }
+        }
         RunMode::Drm {
             timeout,
             launch_mode,
@@ -3525,12 +3566,20 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "nested-winit")]
     fn winit_remains_the_default_backend() {
         assert!(matches!(parse_run_mode(&[]), Ok(RunMode::Winit)));
         assert!(matches!(
             parse_run_mode(&["--backend".into(), "winit".into()]),
             Ok(RunMode::Winit)
         ));
+    }
+
+    #[test]
+    #[cfg(not(feature = "nested-winit"))]
+    fn winit_is_rejected_when_not_compiled() {
+        assert!(parse_run_mode(&[]).is_err());
+        assert!(parse_run_mode(&["--backend".into(), "winit".into()]).is_err());
     }
 
     #[cfg(feature = "xwayland-compat")]
