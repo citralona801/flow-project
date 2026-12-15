@@ -1256,23 +1256,13 @@ fn run_4k_render(
                 "4K Render started",
                 format!("Rendering video to {}.", output.display()),
             );
-            let output_result = build_4k_render_command(&script, &images, &audio, &output)
-                .output()
+            let status = build_4k_render_command(&script, &images, &audio, &output)
+                .status()
                 .map_err(|error| format!("Could not launch the 4K renderer: {error}"))?;
-            if output_result.status.success() {
+            if status.success() {
                 Ok(output)
             } else {
-                let detail = String::from_utf8_lossy(&output_result.stderr)
-                    .trim()
-                    .to_string();
-                Err(if detail.is_empty() {
-                    format!(
-                        "The 4K renderer exited with status {}.",
-                        output_result.status
-                    )
-                } else {
-                    format!("The 4K renderer failed: {detail}")
-                })
+                Err(format!("The 4K renderer exited with status {status}."))
             }
         })();
 
