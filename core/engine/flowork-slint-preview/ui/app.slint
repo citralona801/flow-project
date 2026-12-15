@@ -121,9 +121,14 @@ export component MainWindow inherits Window {
     in-out property <bool> file-browser-open: false;
     in-out property <bool> workflow-picker-mode: false;
     in-out property <string> workflow-picker-title: "";
+    in-out property <bool> workflow-picker-multiple: false;
+    in-out property <bool> workflow-picker-folder-mode: false;
     in-out property <bool> workflow-error-open: false;
     in-out property <string> workflow-error-title: "";
     in-out property <string> workflow-error-message: "";
+    in-out property <bool> workflow-status-open: false;
+    in-out property <string> workflow-status-title: "";
+    in-out property <string> workflow-status-message: "";
     in-out property <bool> agent-attachment-picker-open: false;
     in-out property <bool> agent-chat-open: false;
     in-out property <bool> status-popover-open: false;
@@ -246,6 +251,7 @@ export component MainWindow inherits Window {
     callback workflow-file-confirmed();
     callback workflow-file-cancelled();
     callback workflow-error-dismissed();
+    callback workflow-status-dismissed();
 
     // File Manager callbacks
     callback file-navigate-path(string);
@@ -334,6 +340,11 @@ export component MainWindow inherits Window {
 
             if (root.workflow-error-open && event.text == Key.Escape) {
                 root.workflow-error-dismissed();
+                return accept;
+            }
+
+            if (root.workflow-status-open && event.text == Key.Escape) {
+                root.workflow-status-dismissed();
                 return accept;
             }
 
@@ -643,6 +654,8 @@ export component MainWindow inherits Window {
             current-folder-name: root.current-folder-name;
             selection-mode: root.workflow-picker-mode;
             selection-title: root.workflow-picker-title;
+            selection-multiple: root.workflow-picker-multiple;
+            selection-folder-mode: root.workflow-picker-folder-mode;
             breadcrumbs: root.breadcrumbs;
             folder-search-query <=> root.folder-search-query;
             view-mode: root.view-mode;
@@ -1086,6 +1099,77 @@ export component MainWindow inherits Window {
                         TouchArea {
                             mouse-cursor: pointer;
                             clicked => { root.workflow-error-dismissed(); }
+                        }
+                    }
+
+                }
+            }
+        }
+
+        if root.workflow-status-open : Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            background: #000000a8;
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+                clicked => {}
+            }
+
+            Rectangle {
+                width: min(520px, parent.width - 48px);
+                height: 236px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: FloworkTheme.radius-md;
+                background: FloworkTheme.glass-surface;
+                border-width: 1px;
+                border-color: FloworkTheme.accent-primary;
+
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 14px;
+
+                    Text {
+                        text: root.workflow-status-title;
+                        color: FloworkTheme.accent-primary;
+                        font-size: 19px;
+                        font-weight: 600;
+                    }
+
+                    Text {
+                        text: root.workflow-status-message;
+                        color: FloworkTheme.text-primary;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                        vertical-stretch: 1;
+                    }
+
+                    Rectangle {
+                        width: 112px;
+                        height: 34px;
+                        border-radius: FloworkTheme.radius-sm;
+                        background: FloworkTheme.accent-primary-alpha-27;
+                        border-width: 1px;
+                        border-color: FloworkTheme.accent-primary;
+
+                        Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: "Close";
+                            color: FloworkTheme.text-primary;
+                            font-size: 12px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.workflow-status-dismissed(); }
                         }
                     }
                 }

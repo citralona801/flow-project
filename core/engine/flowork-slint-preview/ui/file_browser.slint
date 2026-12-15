@@ -297,6 +297,8 @@ export component FloworkFileBrowser inherits Rectangle {
     in property <string> current-folder-name: "";
     in property <bool> selection-mode: false;
     in property <string> selection-title: "";
+    in property <bool> selection-multiple: false;
+    in property <bool> selection-folder-mode: false;
     in property <[BreadcrumbItem]> breadcrumbs: [];
     in-out property <string> folder-search-query: "";
     in property <string> view-mode: "grid";
@@ -627,9 +629,16 @@ export component FloworkFileBrowser inherits Rectangle {
                             }
 
                             if root.selection-mode : ToolbarChip {
-                                label: "Use selected";
+                                label: root.selection-folder-mode
+                                    ? "Use this folder"
+                                    : root.selection-multiple
+                                        ? "Use selected files"
+                                        : "Use selected";
                                 active: true;
-                                is-enabled: root.selected-count == 1;
+                                is-enabled: root.selection-folder-mode
+                                    || (root.selection-multiple
+                                        ? root.selected-count > 0
+                                        : root.selected-count == 1);
                                 triggered => { root.confirm-selection(); }
                             }
 
