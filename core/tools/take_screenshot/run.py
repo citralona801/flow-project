@@ -73,32 +73,50 @@ def main():
             filename += ".webp" if fast else ".png"
         output_path = os.path.join(target_dir, filename)
 
-    env = dict(os.environ)
-    if not env.get("DISPLAY"):
-        env["DISPLAY"] = ":0"
-    if not env.get("XAUTHORITY"):
-        env["XAUTHORITY"] = os.path.expanduser("~/.Xauthority")
-
-    cmd = ["/usr/bin/maim"]
-    if target == "active":
+    img = None
+    if target == "full":
         try:
-            xid = subprocess.check_output(["/usr/bin/xdotool", "getactivewindow"], env=env).decode().strip()
-            if xid:
-                cmd.extend(["-i", xid])
+            req = urllib.request.Request("http://127.0.0.1:18090/api/system/display/capture", method="POST")
+            with urllib.request.urlopen(req, timeout=0.8) as resp:
+                res = json.loads(resp.read().decode())
+                cap = res.get("capture", {})
+                shm_path = cap.get("shm_path")
+                w, h = cap.get("width"), cap.get("height")
+                if shm_path and os.path.exists(shm_path) and w and h:
+                    with open(shm_path, "rb") as f:
+                        data = f.read()
+                    img = Image.frombytes("RGBA", (w, h), data, "raw", "BGRA")
         except Exception:
-            pass
+            img = None
 
-    # High-speed in-memory stream capture (zero intermediate disk write)
-    try:
-        raw_stream = subprocess.check_output(cmd, env=env, stderr=subprocess.PIPE)
-    except subprocess.CalledProcessError as e:
-        err_msg = e.stderr.decode().strip() or "maim capture failed"
-        print(json.dumps({"error": err_msg}))
-        sys.exit(e.returncode or 1)
+    if img is None:
+        env = dict(os.environ)
+        if not env.get("DISPLAY"):
+            env["DISPLAY"] = ":0"
+        if not env.get("XAUTHORITY"):
+            env["XAUTHORITY"] = os.path.expanduser("~/.Xauthority")
+
+        cmd = ["/usr/bin/maim"]
+        if target == "active":
+            try:
+                xid = subprocess.check_output(["/usr/bin/xdotool", "getactivewindow"], env=env).decode().strip()
+                if xid:
+                    cmd.extend(["-i", xid])
+            except Exception:
+                pass
+
+        # High-speed in-memory stream capture (zero intermediate disk write)
+        try:
+            raw_stream = subprocess.check_output(cmd, env=env, stderr=subprocess.PIPE)
+            img = Image.open(io.BytesIO(raw_stream))
+        except subprocess.CalledProcessError as e:
+            err_msg = e.stderr.decode().strip() or "maim capture failed"
+            print(json.dumps({"error": err_msg}))
+            sys.exit(e.returncode or 1)
 
     orig_w, orig_h = 0, 0
     try:
-        with Image.open(io.BytesIO(raw_stream)) as img:
+        if True:
             orig_w, orig_h = img.size
             if compress:
                 max_w, max_h = (1280, 720) if fast else (1600, 1000)

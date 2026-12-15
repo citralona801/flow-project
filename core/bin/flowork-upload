@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # 👑 FLOWORK OS — SOVEREIGN TARGETED REPOSITORY UPLOADER & DELTA OTA SYNCHRONIZER
-# Target: https://github.com/flowork-os/AI-Operating-System-AI-OS-.git
+# Backup target: https://github.com/citralona801/flow-project.git (private)
 # ==============================================================================
 # FITUR UTAMA & JAMINAN ARSITEKTUR:
 # 1. TARGETED DELTA SYNC: Hanya memindai dan menyalin berkas yang benar-benar
@@ -32,18 +32,10 @@ echo -e "${BOLD}${GREEN}  👑 FLOWORK OS — TARGETED OTA UPLOADER & HASH-GUARD
 echo -e "${BOLD}${CYAN}================================================================${RESET}"
 
 # Paths resolution
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_URL="https://github.com/flowork-os/AI-Operating-System-AI-OS-.git"
-REPO_API="https://api.github.com/repos/flowork-os/AI-Operating-System-AI-OS-"
+REPO_URL="https://github.com/citralona801/flow-project.git"
+REPO_API="https://api.github.com/repos/citralona801/flow-project"
 FLOWORK_ROOT="/opt/floworkos"
-
-if [ -f "${SCRIPT_DIR}/token" ]; then
-    TOKEN_PATH="${SCRIPT_DIR}/token"
-elif [ -f "${HOME}/Downloads/token" ]; then
-    TOKEN_PATH="${HOME}/Downloads/token"
-else
-    TOKEN_PATH="/home/awenkaudico/Downloads/token"
-fi
+TOKEN_PATH="/home/mrflow/Downloads/token.txt"
 
 if [ -n "${FLOWORK_REPO_DIR:-}" ] && [ -d "${FLOWORK_REPO_DIR}/.git" ]; then
     STAGE_DIR="${FLOWORK_REPO_DIR}"
@@ -102,8 +94,8 @@ if [ -z "$GH_TOKEN" ]; then
     exit 1
 fi
 
-HTTP_STATUS=$(printf 'header = "Authorization: Bearer %s"\n' "${GH_TOKEN}" | curl -s --retry 3 -o /dev/null -w "%{http_code}" -K - "${REPO_API}" || echo "000")
-HTTP_STATUS=$(printf 'header = "Authorization: Bearer %s"\n' "${GH_TOKEN}" | curl -s --retry 3 -o /dev/null -w "%{http_code}" -K - "${REPO_API}" || echo "000")
+HTTP_STATUS=$(printf 'header = "Authorization: Bearer %s"\n' "${GH_TOKEN}" | curl -sS --retry 3 -o /dev/null -w "%{http_code}" -K - "${REPO_API}" || echo "000")
+unset GH_TOKEN
 if [ "$HTTP_STATUS" != "200" ]; then
     echo -e "${RED}[ERROR] GitHub API returned HTTP ${HTTP_STATUS}. Check your token/permissions.${RESET}" >&2
     exit 1
@@ -642,12 +634,10 @@ EOF
 
 trap 'rm -f "${ASKPASS_SCRIPT}"' EXIT
 
-git -C "${STAGE_DIR}" remote remove origin 2>/dev/null || true
-git -C "${STAGE_DIR}" remote add origin "$REPO_URL"
-
-# Normal push of targeted commit (no hard force push)
-echo -e "${CYAN}→ Pushing targeted modifications to origin main (normal push)...${RESET}"
-GIT_ASKPASS="${ASKPASS_SCRIPT}" GIT_ASKPASS_REQUIRE=force GIT_TERMINAL_PROMPT=0 git -C "${STAGE_DIR}" push origin main
+# Push directly to the single approved private backup URL. Do not mutate the
+# staging repository's configured remotes.
+echo -e "${CYAN}→ Pushing targeted modifications to ${REPO_URL} (normal push)...${RESET}"
+GIT_ASKPASS="${ASKPASS_SCRIPT}" GIT_ASKPASS_REQUIRE=force GIT_TERMINAL_PROMPT=0 git -C "${STAGE_DIR}" push "${REPO_URL}" main
 
 echo -e "\n${BOLD}${GREEN}================================================================${RESET}"
 echo -e "${BOLD}${GREEN}  👑 SUCCESS: TARGETED UPDATES UPLOADED & HASH-LOCKED!          ${RESET}"

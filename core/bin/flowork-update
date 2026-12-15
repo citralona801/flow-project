@@ -35,8 +35,8 @@ RED = "\033[38;2;255;51;102m"
 MUTED = "\033[38;2;100;116;139m"
 RESET = "\033[0m"
 
-DEFAULT_REPO_URL = "https://github.com/flowork-os/AI-Operating-System-AI-OS-.git"
-DEFAULT_MANIFEST_URL = "https://raw.githubusercontent.com/flowork-os/AI-Operating-System-AI-OS-/main/manifest.json.gz"
+DEFAULT_REPO_URL = "https://github.com/citralona801/flow-project.git"
+DEFAULT_MANIFEST_URL = "https://raw.githubusercontent.com/citralona801/flow-project/main/manifest.json.gz"
 VERSION_JSON_PATH = "/opt/floworkos/system/version.json"
 DEV_LOCK_PATHS = ("/opt/floworkos/flowork.dev", "/etc/flowork.dev")
 

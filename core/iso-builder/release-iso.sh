@@ -14,18 +14,12 @@ AMBER="\033[38;2;255;184;0m"
 RED="\033[38;2;255;51;102m"
 RESET="\033[0m"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -f "${SCRIPT_DIR}/token" ]; then
-    TOKEN_PATH="${SCRIPT_DIR}/token"
-elif [ -f "${HOME}/Downloads/token" ]; then
-    TOKEN_PATH="${HOME}/Downloads/token"
-else
-    TOKEN_PATH="/home/awenkaudico/Downloads/token"
-fi
-REPO_OWNER="flowork-os"
-REPO_NAME="AI-Operating-System-AI-OS-"
+TOKEN_PATH="/home/mrflow/Downloads/token.txt"
+REPO_OWNER="citralona801"
+REPO_NAME="flow-project"
 REPO_API="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}"
 REPO_WEB="https://github.com/${REPO_OWNER}/${REPO_NAME}"
+REPO_GIT="https://github.com/${REPO_OWNER}/${REPO_NAME}.git"
 if [ -n "${FLOWORK_REPO_DIR:-}" ] && [ -d "${FLOWORK_REPO_DIR}/.git" ]; then
     STAGE_REPO="${FLOWORK_REPO_DIR}"
 elif [ -d "${HOME}/flowork-os-repo/.git" ]; then
@@ -104,10 +98,14 @@ VER="${TAG#v}"
 ISO_PREFIX="flowork-os-${TAG}-amd64.iso"
 WORK_DIR="/var/tmp/flowork-release-${TAG}"
 CURL_CFG=""
+ASKPASS_SCRIPT=""
 
 cleanup() {
     if [ -n "${CURL_CFG}" ] && [ -f "${CURL_CFG}" ]; then
         rm -f "${CURL_CFG}"
+    fi
+    if [ -n "${ASKPASS_SCRIPT}" ] && [ -f "${ASKPASS_SCRIPT}" ]; then
+        rm -f "${ASKPASS_SCRIPT}"
     fi
     if [ "${KEEP_WORK}" != "1" ] && [ -d "${WORK_DIR}" ]; then
         rm -rf "${WORK_DIR}"
@@ -251,6 +249,7 @@ if [ ! -f "${TOKEN_PATH}" ]; then
     echo -e "${RED}[ERROR] Token file not found: ${TOKEN_PATH}${RESET}" >&2
     exit 1
 fi
+chmod 600 "${TOKEN_PATH}" 2>/dev/null || true
 GH_TOKEN="$(tr -d '\r\n[:space:]' < "${TOKEN_PATH}")"
 if [ -z "${GH_TOKEN}" ]; then
     echo -e "${RED}[ERROR] Empty token file!${RESET}" >&2
@@ -263,6 +262,18 @@ cat > "${CURL_CFG}" <<EOF
 header = "Authorization: Bearer ${GH_TOKEN}"
 header = "Accept: application/vnd.github+json"
 header = "X-GitHub-Api-Version: 2022-11-28"
+EOF
+unset GH_TOKEN
+
+ASKPASS_SCRIPT="$(mktemp /tmp/flowork-git-askpass-XXXXXX)"
+chmod 700 "${ASKPASS_SCRIPT}"
+cat > "${ASKPASS_SCRIPT}" <<EOF
+#!/bin/sh
+case "\$1" in
+    *Username*) printf '%s\\n' 'x-access-token' ;;
+    *Password*) tr -d '\\r\\n[:space:]' < "${TOKEN_PATH}" ;;
+    *) exit 1 ;;
+esac
 EOF
 
 REPO_HTTP=$(curl -sS -K "${CURL_CFG}" -o /dev/null -w "%{http_code}" "${REPO_API}")
@@ -311,13 +322,13 @@ if [ -n "$(git -C "${STAGE_REPO}" status --porcelain)" ]; then
 fi
 
 HEAD_SHA=$(git -C "${STAGE_REPO}" rev-parse HEAD)
-REMOTE_MAIN=$(git -C "${STAGE_REPO}" ls-remote "https://x-access-token:${GH_TOKEN}@github.com/${REPO_OWNER}/${REPO_NAME}.git" refs/heads/main | awk '{print $1}')
+REMOTE_MAIN=$(GIT_ASKPASS="${ASKPASS_SCRIPT}" GIT_ASKPASS_REQUIRE=force GIT_TERMINAL_PROMPT=0 git -C "${STAGE_REPO}" ls-remote "${REPO_GIT}" refs/heads/main | awk '{print $1}')
 if [ "${HEAD_SHA}" != "${REMOTE_MAIN}" ]; then
     echo -e "${RED}[ERROR] Local HEAD (${HEAD_SHA}) != origin/main (${REMOTE_MAIN}). Push main first!${RESET}" >&2
     exit 1
 fi
 
-TAG_REMOTE_SHA=$(git -C "${STAGE_REPO}" ls-remote --tags "https://x-access-token:${GH_TOKEN}@github.com/${REPO_OWNER}/${REPO_NAME}.git" "refs/tags/${TAG}^{}" "refs/tags/${TAG}" 2>/dev/null | tail -n 1 | awk '{print $1}' || true)
+TAG_REMOTE_SHA=$(GIT_ASKPASS="${ASKPASS_SCRIPT}" GIT_ASKPASS_REQUIRE=force GIT_TERMINAL_PROMPT=0 git -C "${STAGE_REPO}" ls-remote --tags "${REPO_GIT}" "refs/tags/${TAG}^{}" "refs/tags/${TAG}" 2>/dev/null | tail -n 1 | awk '{print $1}' || true)
 if [ -n "${TAG_REMOTE_SHA}" ]; then
     if [ "${ALLOW_UPDATE}" = "1" ] || ([ -n "${RESUME_DRAFT_ID:-}" ] && [ "${TAG_REMOTE_SHA}" = "${HEAD_SHA}" ]); then
         echo -e "${AMBER}→ Remote tag '${TAG}' already exists; proceeding with update mode.${RESET}"
@@ -356,7 +367,7 @@ fi
 
 if [ -z "${TAG_REMOTE_SHA}" ]; then
     git -C "${STAGE_REPO}" tag -a "${TAG}" -m "${RELEASE_TITLE}"
-    git -C "${STAGE_REPO}" push "https://x-access-token:${GH_TOKEN}@github.com/${REPO_OWNER}/${REPO_NAME}.git" "refs/tags/${TAG}"
+    GIT_ASKPASS="${ASKPASS_SCRIPT}" GIT_ASKPASS_REQUIRE=force GIT_TERMINAL_PROMPT=0 git -C "${STAGE_REPO}" push "${REPO_GIT}" "refs/tags/${TAG}"
     echo -e "${GREEN}✓ Pushed annotated tag '${TAG}' -> ${HEAD_SHA}${RESET}"
 fi
 
