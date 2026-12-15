@@ -5,6 +5,13 @@ Flowork berbasis Smithay. Shell ini mengelola panel, launcher, file manager,
 tema spatial, dan aksi desktop; compositor tetap menangani jendela dan sesi
 Wayland.
 
+Build Slint shell hanya mengaktifkan backend Winit Wayland; backend X11 Slint
+tidak disertakan. `x11rb` masih ada sebagai dependency transitif Slint
+`arboard` pada Linux dan dicatat sebagai sisa dependency, bukan backend display
+yang diaktifkan. Jalankan shell di sesi Wayland Flowork. Dukungan kompatibilitas
+XWayland, bila dibutuhkan aplikasi lain, tetap dikendalikan compositor dan
+terpisah dari backend shell.
+
 Jalankan dari root repository:
 
 ```sh
