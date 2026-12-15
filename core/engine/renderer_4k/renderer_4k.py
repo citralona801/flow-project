@@ -130,6 +130,13 @@ def format_duration(seconds: float) -> str:
     return f"{m:02d}:{s:02d}"
 
 
+def progress_percentage(out_time_ms: int, total_duration: float) -> float:
+    if total_duration <= 0:
+        raise ValueError("Total duration must be greater than zero.")
+    current_seconds = out_time_ms / 1_000_000.0
+    return max(0.0, min(99.9, (current_seconds / total_duration) * 100.0))
+
+
 # ------------------------------------------------------------------------------
 # 3. FILTERGRAPH BUILDER FOR 4K RENDERING
 # ------------------------------------------------------------------------------
@@ -253,7 +260,10 @@ def build_4k_render_graph(
         audio_filters.append("anull")
 
     audio_chain_str = ",".join(audio_filters)
-    filter_complex_parts.append(f"[0:a]{audio_chain_str},asplit=2[master_audio][vis_audio]")
+    if visualizer_style == "none":
+        filter_complex_parts.append(f"[0:a]{audio_chain_str}[master_audio]")
+    else:
+        filter_complex_parts.append(f"[0:a]{audio_chain_str},asplit=2[master_audio][vis_audio]")
 
     # 3. AUDIO-REACTIVE VISUALIZER
     if visualizer_style == "neon_wave":
@@ -456,8 +466,7 @@ def render_4k_bundle(
             if k == "out_time_ms":
                 try:
                     out_ms = int(v)
-                    cur_sec = out_ms / 1_000_000.0
-                    pct_current = min(99.9, (cur_sec / total_duration) * 100.0)
+                    pct_current = progress_percentage(out_ms, total_duration)
                 except ValueError:
                     pass
             elif k == "fps":
