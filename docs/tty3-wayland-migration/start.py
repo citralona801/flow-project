@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -54,6 +55,46 @@ def prepare_chrome_profile(profile_dir: Path) -> None:
         raise RuntimeError(
             f"Chrome profile must be a directory owned by the current user: {profile_dir}"
         )
+
+    # Bersihkan lockfile stale jika Chrome mati mendadak saat reboot
+    singleton_lock = profile_dir / "SingletonLock"
+    if singleton_lock.is_symlink():
+        try:
+            target = os.readlink(singleton_lock)
+            pid_str = target.split("-")[-1]
+            if pid_str.isdigit():
+                try:
+                    os.kill(int(pid_str), 0)
+                except OSError:
+                    singleton_lock.unlink(missing_ok=True)
+                    (profile_dir / "SingletonSocket").unlink(missing_ok=True)
+                    (profile_dir / "SingletonCookie").unlink(missing_ok=True)
+        except Exception:
+            pass
+
+    # Pastikan exit_type Normal dan restore_on_startup 4 agar histori dan tab pulih otomatis
+    default_dir = profile_dir / "Default"
+    default_dir.mkdir(parents=True, exist_ok=True)
+    pref_file = default_dir / "Preferences"
+    if pref_file.exists():
+        try:
+            with open(pref_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            changed = False
+            if data.get("profile", {}).get("exit_type") != "Normal":
+                data.setdefault("profile", {})["exit_type"] = "Normal"
+                changed = True
+            if data.get("profile", {}).get("exited_cleanly") is not True:
+                data.setdefault("profile", {})["exited_cleanly"] = True
+                changed = True
+            if data.get("session", {}).get("restore_on_startup") != 4:
+                data.setdefault("session", {})["restore_on_startup"] = 4
+                changed = True
+            if changed:
+                with open(pref_file, "w", encoding="utf-8") as f:
+                    json.dump(data, f, indent=2)
+        except Exception:
+            pass
 
 
 def chrome_command(url: str, profile_dir: Path) -> list[str]:

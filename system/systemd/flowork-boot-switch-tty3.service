@@ -1,0 +1,12 @@
+[Unit]
+Description=Flowork OS Switch Console to TTY3 on Boot
+After=getty@tty3.service graphical.target multi-user.target lightdm.service
+Wants=getty@tty3.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c "sleep 1 && /usr/bin/chvt 3"
+
+[Install]
+WantedBy=graphical.target multi-user.target

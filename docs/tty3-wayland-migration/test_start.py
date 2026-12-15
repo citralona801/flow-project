@@ -77,6 +77,29 @@ class PersistentChromeProfileTests(unittest.TestCase):
 
             self.assertEqual(history.read_text(encoding="utf-8"), "existing browser data")
 
+    def test_prepare_chrome_profile_heals_crash_and_restores_session(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            profile = Path(temp_dir)
+            default_dir = profile / "Default"
+            default_dir.mkdir(parents=True, exist_ok=True)
+            pref_file = default_dir / "Preferences"
+            with open(pref_file, "w", encoding="utf-8") as f:
+                import json
+                json.dump({
+                    "profile": {"exit_type": "Crashed", "exited_cleanly": False},
+                    "session": {"restore_on_startup": 1}
+                }, f)
+
+            start.prepare_chrome_profile(profile)
+
+            with open(pref_file, "r", encoding="utf-8") as f:
+                import json
+                healed = json.load(f)
+
+            self.assertEqual(healed.get("profile", {}).get("exit_type"), "Normal")
+            self.assertTrue(healed.get("profile", {}).get("exited_cleanly"))
+            self.assertEqual(healed.get("session", {}).get("restore_on_startup"), 4)
+
     def test_chrome_command_uses_persistent_profile_and_restores_session(self):
         profile = Path("/home/test-user/.local/share/flowork/tty3-chrome-profile")
 

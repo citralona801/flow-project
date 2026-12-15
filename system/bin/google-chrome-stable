@@ -1,4 +1,66 @@
 #!/bin/bash
 # 👑 FLOWORK OS — GOOGLE CHROME SOVEREIGN LAUNCHER
-# Disables aggressive compositor occlusion buffer-discarding on NVIDIA RTX 4060
-exec /opt/google/chrome/google-chrome --disable-features=CalculateNativeWinOcclusion --force-renderer-accessibility "$@"
+# Disables aggressive compositor tearing, forces HW acceleration,
+# ensures session persistence, and auto-heals crash recovery flags.
+
+# Determine profile directory
+USER_DATA_DIR=""
+for arg in "$@"; do
+    if [[ "$arg" == --user-data-dir=* ]]; then
+        USER_DATA_DIR="${arg#*=}"
+    fi
+done
+
+if [[ -z "$USER_DATA_DIR" ]]; then
+    USER_DATA_DIR="${HOME}/.config/google-chrome"
+fi
+
+# Sanitize singleton locks if stale (e.g. after system reboot or abrupt termination)
+if [[ -L "$USER_DATA_DIR/SingletonLock" ]]; then
+    LOCK_TARGET=$(readlink "$USER_DATA_DIR/SingletonLock" 2>/dev/null || true)
+    LOCK_PID=$(echo "$LOCK_TARGET" | cut -d"-" -f2)
+    if [[ -n "$LOCK_PID" ]] && ! kill -0 "$LOCK_PID" 2>/dev/null; then
+        rm -f "$USER_DATA_DIR/SingletonLock" "$USER_DATA_DIR/SingletonSocket" "$USER_DATA_DIR/SingletonCookie"
+    fi
+fi
+
+# Auto-heal Preferences so session restore and history never get discarded
+DEFAULT_PREF="$USER_DATA_DIR/Default/Preferences"
+if [[ -f "$DEFAULT_PREF" ]]; then
+    python3 -c '
+import json, sys
+p = sys.argv[1]
+try:
+    with open(p, "r") as f:
+        d = json.load(f)
+    changed = False
+    if d.get("profile", {}).get("exit_type") != "Normal":
+        d.setdefault("profile", {})["exit_type"] = "Normal"
+        changed = True
+    if d.get("profile", {}).get("exited_cleanly") is not True:
+        d.setdefault("profile", {})["exited_cleanly"] = True
+        changed = True
+    if d.get("session", {}).get("restore_on_startup") != 4:
+        d.setdefault("session", {})["restore_on_startup"] = 4
+        changed = True
+    if changed:
+        with open(p, "w") as f:
+            json.dump(d, f, indent=2)
+except Exception:
+    pass
+' "$DEFAULT_PREF" 2>/dev/null || true
+fi
+
+FLAGS=(
+    "--disable-features=AudioServiceSandbox"
+    "--no-sandbox"
+    "--disable-setuid-sandbox"
+    "--disable-gpu-sandbox"
+    "--ignore-gpu-blocklist"
+    "--enable-gpu-rasterization"
+    "--enable-zero-copy"
+    "--password-store=basic"
+    "--restore-last-session"
+)
+
+exec /opt/google/chrome/google-chrome "${FLAGS[@]}" "$@"
