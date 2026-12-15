@@ -175,7 +175,6 @@ pub struct ToolCapabilities {
     pub preferred_editor: Option<(String, String)>,
     pub preferred_terminal: Option<(String, String)>,
     pub open_with_apps: Vec<(String, String)>,
-    pub system_clipboard_tool: Option<String>,
 }
 
 impl ToolCapabilities {
@@ -229,11 +228,6 @@ impl ToolCapabilities {
             .find(|(_, bin)| command_exists(bin))
             .map(|(label, bin)| ((*label).to_string(), (*bin).to_string()));
 
-        let system_clipboard_tool = ["wl-copy", "xclip", "xsel"]
-            .iter()
-            .find(|bin| command_exists(bin))
-            .map(|bin| (*bin).to_string());
-
         Self {
             gio_available: command_exists("gio"),
             tar_available: command_exists("tar"),
@@ -243,7 +237,6 @@ impl ToolCapabilities {
             preferred_editor,
             preferred_terminal,
             open_with_apps,
-            system_clipboard_tool,
         }
     }
 }
@@ -1444,37 +1437,42 @@ pub fn open_terminal_in_dir(dir: &Path, caps: &ToolCapabilities) -> Result<Strin
     Ok(format!("Opened {} in {}", label, canonical.display()))
 }
 
-pub fn copy_path_to_clipboard(path: &Path, caps: &ToolCapabilities) -> Result<String, String> {
+pub fn copy_path_to_clipboard(path: &Path) -> Result<String, String> {
     let text = path.to_string_lossy().to_string();
-    if let Some(tool) = &caps.system_clipboard_tool {
-        let mut cmd = Command::new(tool);
-        if tool == "xclip" {
-            cmd.args(["-selection", "clipboard"]);
-        } else if tool == "xsel" {
-            cmd.args(["--clipboard", "--input"]);
-        }
-        if let Ok(mut child) = cmd
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        {
-            if let Some(mut stdin) = child.stdin.take() {
-                use std::io::Write;
-                let _ = stdin.write_all(text.as_bytes());
-            }
-            if child.wait().map(|s| s.success()).unwrap_or(false) {
-                return Ok(format!(
-                    "Copied path to system clipboard ({}): {}",
-                    tool, text
-                ));
-            }
-        }
+    copy_text_to_wayland_clipboard(&text)?;
+    Ok(format!("Copied path to Wayland clipboard: {}", text))
+}
+
+pub fn copy_text_to_wayland_clipboard(text: &str) -> Result<(), String> {
+    copy_text_to_wayland_clipboard_with(OsStr::new("wl-copy"), text)
+}
+
+fn copy_text_to_wayland_clipboard_with(program: &OsStr, text: &str) -> Result<(), String> {
+    use std::io::Write;
+
+    let mut child = Command::new(program)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("Could not start wl-copy: {}", err))?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "Could not open wl-copy input.".to_string())?;
+    stdin
+        .write_all(text.as_bytes())
+        .map_err(|err| format!("Could not write clipboard data: {}", err))?;
+    drop(stdin);
+
+    let status = child
+        .wait()
+        .map_err(|err| format!("Could not wait for wl-copy: {}", err))?;
+    if !status.success() {
+        return Err(format!("wl-copy exited unsuccessfully: {}", status));
     }
-    Ok(format!(
-        "Copied path to internal buffer only (no wl-copy/xclip/xsel): {}",
-        text
-    ))
+
+    Ok(())
 }
 
 /// Safely reads a bounded UTF-8 text preview without executing any file contents.
@@ -1968,8 +1966,42 @@ mod tests {
             preferred_editor: None,
             preferred_terminal: None,
             open_with_apps: Vec::new(),
-            system_clipboard_tool: None,
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wayland_clipboard_writer_sends_text_to_wl_copy() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = make_temp_sandbox("wl_copy");
+        let output_path = root.join("clipboard.txt");
+        let program_path = root.join("wl-copy");
+        fs::write(
+            &program_path,
+            format!("#!/bin/sh\ncat > '{}'\n", output_path.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&program_path, fs::Permissions::from_mode(0o700)).unwrap();
+
+        copy_text_to_wayland_clipboard_with(&program_path.as_os_str(), "Flowork Wayland clipboard")
+            .expect("clipboard write should succeed");
+
+        assert_eq!(
+            fs::read_to_string(&output_path).unwrap(),
+            "Flowork Wayland clipboard"
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wayland_clipboard_writer_reports_missing_command() {
+        let error =
+            copy_text_to_wayland_clipboard_with(OsStr::new("/missing/flowork-wl-copy"), "text")
+                .unwrap_err();
+
+        assert!(error.contains("Could not start wl-copy"));
     }
 
     #[test]

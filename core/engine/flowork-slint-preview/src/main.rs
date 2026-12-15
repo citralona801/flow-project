@@ -32,13 +32,14 @@ use crate::context_menu::{
 };
 use crate::file_browser::{
     apply_item_click, apply_right_click_selection, build_breadcrumbs, build_preview_info,
-    clear_tags, compress_entries_tar_gz, config_dir, copy_path_to_clipboard, create_new_folder,
-    create_symlink_for, default_places, duplicate_entries, extract_archive_here, home_directory,
-    list_directory_filtered, load_favorites, load_tags, move_to_trash, open_terminal_in_dir,
-    open_with_default_app, open_with_program, paste_entries, read_local_storage, rename_entry,
-    run_safe_preview, summarize_tags, toggle_favorite, toggle_tag, ClipboardMode, ClipboardPayload,
-    ConflictPolicy, FavoriteEntry, FsEntry, PasteOutcome, PendingDeleteState, PlaceEntry,
-    SortField, StorageEntry, ToolCapabilities, ViewMode,
+    clear_tags, compress_entries_tar_gz, config_dir, copy_path_to_clipboard,
+    copy_text_to_wayland_clipboard, create_new_folder, create_symlink_for, default_places,
+    duplicate_entries, extract_archive_here, home_directory, list_directory_filtered,
+    load_favorites, load_tags, move_to_trash, open_terminal_in_dir, open_with_default_app,
+    open_with_program, paste_entries, read_local_storage, rename_entry, run_safe_preview,
+    summarize_tags, toggle_favorite, toggle_tag, ClipboardMode, ClipboardPayload, ConflictPolicy,
+    FavoriteEntry, FsEntry, PasteOutcome, PendingDeleteState, PlaceEntry, SortField, StorageEntry,
+    ToolCapabilities, ViewMode,
 };
 use crate::launcher::{
     filter_apps, launch_application, load_application_catalog, AppItem, LaunchOutcome,
@@ -1423,31 +1424,11 @@ fn sync_agent_ui(ui: &MainWindow, agent: &AgentController, fm: &FileManagerState
     ui.set_agent_tool_statuses(ModelRc::new(VecModel::from(tools)));
 }
 
-fn copy_text_to_system_clipboard(text: &str, caps: &ToolCapabilities) -> String {
-    if let Some(tool) = &caps.system_clipboard_tool {
-        let mut cmd = Command::new(tool);
-        if tool == "xclip" {
-            cmd.args(["-selection", "clipboard"]);
-        } else if tool == "xsel" {
-            cmd.args(["--clipboard", "--input"]);
-        }
-        if let Ok(mut child) = cmd
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        {
-            if let Some(mut stdin) = child.stdin.take() {
-                use std::io::Write;
-                let _ = stdin.write_all(text.as_bytes());
-            }
-            if child.wait().map(|s| s.success()).unwrap_or(false) {
-                return format!("Copied code snippet to system clipboard ({})", tool);
-            }
-        }
+fn copy_text_to_system_clipboard(text: &str) -> String {
+    match copy_text_to_wayland_clipboard(text) {
+        Ok(()) => "Copied code snippet to Wayland clipboard.".to_string(),
+        Err(err) => format!("Could not copy code snippet to Wayland clipboard: {}", err),
     }
-    "Clipboard tool (wl-copy/xclip/xsel) not found in PATH — snippet not copied to system clipboard."
-        .to_string()
 }
 
 fn sync_sidebar_ui(ui: &MainWindow, state: &FileManagerState) {
@@ -1939,7 +1920,7 @@ fn execute_context_action(ui: &MainWindow, state: &mut FileManagerState, action_
         }
         "copy_path" => {
             if let Some(path) = state.selected_paths.first() {
-                match copy_path_to_clipboard(path, &state.caps) {
+                match copy_path_to_clipboard(path) {
                     Ok(msg) => ui.set_file_info_message(SharedString::from(msg)),
                     Err(err) => ui.set_file_error_message(SharedString::from(err)),
                 }
@@ -3375,7 +3356,7 @@ fn main() -> Result<(), slint::PlatformError> {
             if let Some(ui) = ui_weak.upgrade() {
                 let mut agent = ag.borrow_mut();
                 let fm_ref = fm.borrow();
-                agent.notice_message = copy_text_to_system_clipboard(code.as_str(), &fm_ref.caps);
+                agent.notice_message = copy_text_to_system_clipboard(code.as_str());
                 sync_agent_ui(&ui, &agent, &fm_ref);
             }
         });

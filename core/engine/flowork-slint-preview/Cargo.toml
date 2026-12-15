@@ -3,6 +3,11 @@ name = "flowork-slint-preview"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+default = []
+# Experimental build path; keep the existing renderer as the default until runtime gates pass.
+renderer-wgpu = ["slint/renderer-femtovg-wgpu", "slint/unstable-wgpu-30"]
+
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 flate2 = "1"

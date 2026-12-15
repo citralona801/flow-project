@@ -47,6 +47,9 @@ dan Ctrl+V diterima konsisten.
 Input teks Slint memakai clipboard Wayland compositor; dukungan
 `wl_data_device` compositor diperlukan untuk paste teks dari aplikasi native
 seperti Chrome. Uji interaksi lintas-aplikasi runtime tetap diperlukan.
+Penyalinan snippet kode dan path menggunakan `wl-copy` saja; kegagalan
+melaporkan error dan tidak beralih ke `xclip` atau `xsel`. Clipboard internal
+Copy/Cut File Manager tetap terpisah dari system clipboard Wayland.
 Klien yang diluncurkan dari sesi native-only menerima `GDK_BACKEND=wayland`
 dan tanpa `DISPLAY`; fallback GTK X11 hanya diberikan jika compositor
 menyediakan private XWayland display secara eksplisit.
@@ -78,6 +81,33 @@ Mr. Flow yang terpasang, sedangkan File Manager tetap tersedia di source. Tema
 ini tidak memerlukan GTK maupun webview.
 Permukaan translucent tetap punya warna dasar agar tetap terbaca tanpa blur
 compositor.
+
+## Experimental Slint WGPU build
+
+The `renderer-wgpu` Cargo feature enables Slint's `renderer-femtovg-wgpu` with
+`unstable-wgpu-30`. It is opt-in; the default build and renderer are unchanged.
+Build-check it with:
+
+```sh
+cargo check --locked --manifest-path core/engine/flowork-slint-preview/Cargo.toml \
+  --features renderer-wgpu
+```
+
+The feature has passed compile/build checks and a bounded 12-second Wayland
+startup smoke test using `SLINT_BACKEND=winit-femtovg-wgpu`. The smoke test
+confirmed that the process stayed alive until its timeout; it did not verify
+visual output, input, presentation, or multi-window behavior. Run it only as a
+nested Wayland client:
+
+```sh
+SLINT_BACKEND=winit-femtovg-wgpu cargo run --locked \
+  --manifest-path core/engine/flowork-slint-preview/Cargo.toml \
+  --features renderer-wgpu
+```
+
+Runtime input, presentation, visual output, and multi-window validation are
+still required before enabling this renderer by default or using it for a
+production session. Do not start a DRM session for this check.
 
 Di desktop pengembangan, shell Spatial berjalan maximized pada work area agar
 panel header native tetap berada di atasnya ketika area desktop diklik.

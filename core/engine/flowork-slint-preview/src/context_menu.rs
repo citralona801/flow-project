@@ -672,7 +672,6 @@ mod tests {
             preferred_editor: Some(("VS Code".into(), "code".into())),
             preferred_terminal: Some(("Foot".into(), "foot".into())),
             open_with_apps: vec![("VS Code".into(), "code".into())],
-            system_clipboard_tool: Some("wl-copy".into()),
         }
     }
 
