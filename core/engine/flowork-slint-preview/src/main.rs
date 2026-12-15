@@ -48,7 +48,8 @@ use crate::system_status::{
     HostStatusSnapshot,
 };
 use crate::window_tracker::{
-    close_running_window, display_title, focus_running_window, list_running_windows, RunningWindow,
+    close_running_window, display_title, focus_running_window, list_running_windows,
+    set_header_menu_open, RunningWindow,
 };
 
 slint::include_modules!();
@@ -1277,25 +1278,8 @@ fn sync_header_status(ui: &MainWindow, header: &HeaderWindow) {
 }
 
 fn update_header_menu_region(open: bool) {
-    let value = if open { "true" } else { "false" };
-    match Command::new("xprop")
-        .args([
-            "-root",
-            "-f",
-            "_FLOWORK_HEADER_MENU_OPEN",
-            "8s",
-            "-set",
-            "_FLOWORK_HEADER_MENU_OPEN",
-            value,
-        ])
-        .output()
-    {
-        Ok(output) if output.status.success() => {}
-        Ok(output) => eprintln!(
-            "[Flowork header] Could not update menu input region: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ),
-        Err(error) => eprintln!("[Flowork header] Could not run xprop: {}", error),
+    if let Err(error) = set_header_menu_open(open) {
+        eprintln!("[Flowork header] Could not update compositor menu input region: {error}");
     }
 }
 

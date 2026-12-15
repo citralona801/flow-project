@@ -1,15 +1,15 @@
 {
   "format_version": "1.1",
-  "generated_at": "2026-12-15T01:24:10Z",
+  "generated_at": "2026-12-15T01:29:02Z",
   "version": "1.0.0",
-  "manifest_id": "7124c7d25761f271d0acca3a9f3062d4ff2f70294311bf5748ab800b4c0e016c",
-  "commit": "3004e2e0a468cd536915a79505e44e21b4a94c9e",
+  "manifest_id": "410e94aa97fdad4c810dd2c3976fc144922a8a0989b48de4c2c4622913f88d82",
+  "commit": "76fcdf0aca51c8289fb2ddca6eeec79e46baa225",
   "branch": "main",
   "repository": "https://github.com/flowork-os/AI-Operating-System-AI-OS-.git",
   "raw_base_url": "https://raw.githubusercontent.com/flowork-os/AI-Operating-System-AI-OS-/main",
   "total_files": 24132,
   "total_symlinks": 184,
-  "total_bytes": 1054920947,
+  "total_bytes": 1053535896,
   "files": {
     "core/README.md": {
       "sha256": "c7121ba539987cbc0bf2280050d53059dafa76c55bf378bfde576ad22db75e8c",
@@ -130344,7 +130344,7 @@
       "target": "/opt/floworkos/connector/config/settings.json"
     },
     "core/connector/config/models.json": {
-      "sha256": "040c8c78e92a0d26e65915bcd2b951b4488e2e614fa903718f0ebb1aabac95d7",
+      "sha256": "8d04ae0a5452a5028cc4520db9570bf89821421f4be0491c26d3de2845b3dcd0",
       "size": 11452,
       "mode": "664",
       "target": "/opt/floworkos/connector/config/models.json"
@@ -130408,12 +130408,6 @@
       "size": 106,
       "mode": "664",
       "target": "/opt/floworkos/system/environment"
-    },
-    "core/system/manifest.json.gz": {
-      "sha256": "5eb74713e510dfbadf349858f4925d5341bca1f50eb828cc5c5bfcd5736799ff",
-      "size": 1391031,
-      "mode": "664",
-      "target": "/opt/floworkos/system/manifest.json.gz"
     },
     "core/system/glass_hud_spec.md": {
       "sha256": "dcbc70f514927fba5f9a5103bd0b870563c1feb0b345bfe1522f4882d275e09b",
@@ -134586,8 +134580,8 @@
       "target": "/opt/floworkos/engine/flowork-slint-preview/src/context_menu.rs"
     },
     "core/engine/flowork-slint-preview/src/main.rs": {
-      "sha256": "d10312aba454874af5a0ad2aaa92d24098533642a454fb3c9492c70d6869869d",
-      "size": 130044,
+      "sha256": "7644c2ac70a4f09d79d9accf59c9db9847b5eb2de557baf851f0332ddcf40408",
+      "size": 129593,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-slint-preview/src/main.rs"
     },
@@ -134604,8 +134598,8 @@
       "target": "/opt/floworkos/engine/flowork-slint-preview/src/agent.rs"
     },
     "core/engine/flowork-slint-preview/src/window_tracker.rs": {
-      "sha256": "b4926f411d8eb81a8ecc805660ec6f7c0c52bbb5cbc7b11055d89b86366c907e",
-      "size": 11561,
+      "sha256": "5a340a54744508b7729bec3320730fb113160aaddfb749f0a60f76c7dd6d0d49",
+      "size": 7544,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-slint-preview/src/window_tracker.rs"
     },
@@ -137112,8 +137106,8 @@
       "target": "/opt/floworkos/engine/flowork-compositor/examples/xdg-popup-demo.c"
     },
     "core/engine/flowork-compositor/src/main.rs": {
-      "sha256": "8e6295d6e941ec89dfa8f14b825baa2bac34048349c3cbf26d2672e64874dadf",
-      "size": 121536,
+      "sha256": "c6851095698bb1fd279f9329dbde76a67dcdfed20326cf9894326cbc156e2972",
+      "size": 124103,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-compositor/src/main.rs"
     },
@@ -144442,6 +144436,12 @@
       "size": 2166,
       "mode": "775",
       "target": "/opt/floworkos/iso-builder/package-assets.sh"
+    },
+    "iso-builder/burn-and-release-flowork-iso.sh": {
+      "sha256": "dd7d9ae8934880fea154088882cd4212b67387c6c031a97d84d4db33a4758076",
+      "size": 7881,
+      "mode": "664",
+      "target": "/opt/floworkos/iso-builder/burn-and-release-flowork-iso.sh"
     },
     "iso-builder/boot-skeleton/boot/grub/grub.cfg": {
       "sha256": "605cd3d167a1383ff4afb2d6c1d59b7e3e63a22d3605fe7b2f189a61ecc50390",

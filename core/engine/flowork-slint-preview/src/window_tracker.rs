@@ -1,7 +1,7 @@
 use std::{
     io::{BufRead, BufReader, Read, Write},
     os::unix::net::UnixStream,
-    process::Command,
+    ffi::OsString,
     time::Duration,
 };
 
@@ -15,29 +15,21 @@ pub struct RunningWindow {
 }
 
 pub fn list_running_windows() -> Result<Vec<RunningWindow>, String> {
-    if compositor_ipc_is_configured() {
-        parse_compositor_window_response(compositor_ipc_request("list", None)?)
-    } else {
-        list_x11_windows()
-    }
+    parse_compositor_window_response(compositor_ipc_request("list", None)?)
 }
 
 pub fn focus_running_window(id: &str) -> Result<(), String> {
     validate_window_id(id)?;
-    if compositor_ipc_is_configured() {
-        compositor_ipc_request("focus", Some(id)).map(|_| ())
-    } else {
-        run_wmctrl(&["-ia", &format!("0x{:x}", parse_window_id(id)?)])
-    }
+    compositor_ipc_request("focus", Some(id)).map(|_| ())
 }
 
 pub fn close_running_window(id: &str) -> Result<(), String> {
     validate_window_id(id)?;
-    if compositor_ipc_is_configured() {
-        compositor_ipc_request("close", Some(id)).map(|_| ())
-    } else {
-        run_wmctrl(&["-ic", &format!("0x{:x}", parse_window_id(id)?)])
-    }
+    compositor_ipc_request("close", Some(id)).map(|_| ())
+}
+
+pub fn set_header_menu_open(open: bool) -> Result<(), String> {
+    compositor_ipc_request("header-menu", Some(if open { "open" } else { "closed" })).map(|_| ())
 }
 
 pub fn display_title(title: &str) -> String {
@@ -63,106 +55,15 @@ fn parse_window_id(id: &str) -> Result<u64, String> {
         .map_err(|_| "Invalid compositor window id.".to_string())
 }
 
-fn compositor_ipc_is_configured() -> bool {
-    std::env::var_os("FLOWORK_NESTED_IPC_SOCKET").is_some()
-}
-
-fn list_x11_windows() -> Result<Vec<RunningWindow>, String> {
-    let output = Command::new("wmctrl")
-        .args(["-lx", "-p"])
-        .output()
-        .map_err(|error| format!("Could not list X11 windows with wmctrl: {}", error))?;
-    if !output.status.success() {
-        return Err(format!(
-            "wmctrl could not list X11 windows: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-
-    let active = active_x11_window_id()?;
-    Ok(parse_wmctrl_windows(
-        &String::from_utf8_lossy(&output.stdout),
-        active,
-    ))
-}
-
-fn active_x11_window_id() -> Result<Option<u64>, String> {
-    let output = Command::new("xprop")
-        .args(["-root", "_NET_ACTIVE_WINDOW"])
-        .output()
-        .map_err(|error| format!("Could not read the active X11 window: {}", error))?;
-    if !output.status.success() {
-        return Err(format!(
-            "xprop could not read the active X11 window: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-
-    parse_active_window_id(&String::from_utf8_lossy(&output.stdout))
-}
-
-fn parse_active_window_id(raw: &str) -> Result<Option<u64>, String> {
-    let Some(value) = raw
-        .split('#')
-        .nth(1)
-        .and_then(|value| value.split(',').next())
-        .map(str::trim)
-    else {
-        return Ok(None);
-    };
-    let id = u64::from_str_radix(value.trim_start_matches("0x"), 16)
-        .map_err(|error| format!("Invalid active X11 window id: {}", error))?;
-    Ok((id != 0).then_some(id))
-}
-
-fn run_wmctrl(args: &[&str]) -> Result<(), String> {
-    let output = Command::new("wmctrl")
-        .args(args)
-        .output()
-        .map_err(|error| format!("Could not run wmctrl: {}", error))?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "wmctrl {} failed: {}",
-            args.first().copied().unwrap_or(""),
-            String::from_utf8_lossy(&output.stderr).trim()
-        ))
-    }
-}
-
-fn parse_wmctrl_windows(raw: &str, active_id: Option<u64>) -> Vec<RunningWindow> {
-    raw.lines()
-        .filter_map(|line| {
-            let mut fields = line.split_whitespace();
-            let hex_id = fields.next()?;
-            let desktop = fields.next()?;
-            let _pid = fields.next()?;
-            let app_id = fields.next()?.trim();
-            let app_id_offset = line.find(app_id)?;
-            let title = line[app_id_offset + app_id.len()..].trim();
-            let id = u64::from_str_radix(hex_id.trim_start_matches("0x"), 16).ok()?;
-
-            if desktop == "-1"
-                || title.is_empty()
-                || app_id == "flowork-spatial-desktop.flowork-spatial-desktop"
-                || app_id == "xfce4-panel.Xfce4-panel"
-            {
-                return None;
-            }
-
-            Some(RunningWindow {
-                id: id.to_string(),
-                title: title.to_string(),
-                focused: active_id == Some(id),
-            })
-        })
-        .collect()
+fn require_compositor_ipc_socket(path: Option<OsString>) -> Result<OsString, String> {
+    path.ok_or_else(|| {
+        "Flowork compositor IPC socket is not configured; this operation requires Smithay."
+            .to_string()
+    })
 }
 
 fn compositor_ipc_request(action: &str, id: Option<&str>) -> Result<Value, String> {
-    let path = std::env::var_os("FLOWORK_NESTED_IPC_SOCKET")
-        .ok_or_else(|| "Flowork compositor IPC socket is not configured.".to_string())?;
+    let path = require_compositor_ipc_socket(std::env::var_os("FLOWORK_NESTED_IPC_SOCKET"))?;
     let mut stream = UnixStream::connect(path)
         .map_err(|error| format!("Could not connect to Flowork compositor IPC: {}", error))?;
     stream
@@ -285,6 +186,14 @@ mod tests {
     }
 
     #[test]
+    fn requires_smithay_ipc_instead_of_falling_back_to_x11() {
+        assert_eq!(
+            require_compositor_ipc_socket(None).unwrap_err(),
+            "Flowork compositor IPC socket is not configured; this operation requires Smithay."
+        );
+    }
+
+    #[test]
     fn limits_running_app_titles_to_ten_characters() {
         assert_eq!(display_title("Firefox"), "Firefox");
         assert_eq!(display_title("Visual Studio Code"), "Visual St…");
@@ -324,40 +233,5 @@ mod tests {
             "windows": {}
         }))
         .is_err());
-    }
-
-    #[test]
-    fn parses_x11_window_list_and_skips_desktop_surfaces() {
-        let windows = parse_wmctrl_windows(
-            concat!(
-                "0x00400003 -1 978  flowork-clock.Clock  Clock HUD\n",
-                "0x04600004  0 12135 com.microsoft.vscode.com.microsoft.VSCode Welcome - VS Code\n",
-                "0x02e00003  0 23937 flowork-spatial-desktop.flowork-spatial-desktop Flowork\n",
-                "0x00a00003 -1 985  xfce4-panel.Xfce4-panel xfce4-panel\n"
-            ),
-            Some(0x04600004),
-        );
-
-        assert_eq!(
-            windows,
-            vec![RunningWindow {
-                id: (0x04600004u64).to_string(),
-                title: "Welcome - VS Code".to_string(),
-                focused: true,
-            }]
-        );
-    }
-
-    #[test]
-    fn parses_active_x11_window_id() {
-        assert_eq!(
-            parse_active_window_id("_NET_ACTIVE_WINDOW(WINDOW): window id # 0x4600004, 0x0")
-                .unwrap(),
-            Some(0x04600004)
-        );
-        assert_eq!(
-            parse_active_window_id("_NET_ACTIVE_WINDOW(WINDOW): window id # 0x0").unwrap(),
-            None
-        );
     }
 }

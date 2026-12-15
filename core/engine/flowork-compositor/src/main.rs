@@ -83,6 +83,9 @@ use smithay::{
 use tracing::{info, warn};
 
 const TOP_PANEL_HEIGHT: i32 = 50;
+const HEADER_MENU_CLOSED_INPUT_HEIGHT: f64 = 112.0;
+const HEADER_MENU_OPEN_INPUT_HEIGHT: f64 = 244.0;
+const HEADER_WINDOW_TITLE: &str = "Flowork Spatial Header";
 
 #[cfg(feature = "drm")]
 use smithay::{
@@ -505,6 +508,7 @@ struct FloworkState {
     window_ids: Vec<(u64, Window)>,
     next_window_id: u64,
     pending_screenshot: Option<PathBuf>,
+    header_menu_open: bool,
 }
 
 enum NestedIpcRequest<'a> {
@@ -514,6 +518,7 @@ enum NestedIpcRequest<'a> {
     Logout,
     Restart,
     Capture,
+    HeaderMenu(bool),
     Invalid,
 }
 
@@ -526,6 +531,8 @@ fn parse_nested_ipc_request(request: &str) -> NestedIpcRequest<'_> {
         (Some("logout"), None, None, None) => NestedIpcRequest::Logout,
         (Some("restart"), None, None, None) => NestedIpcRequest::Restart,
         (Some("capture"), None, None, None) => NestedIpcRequest::Capture,
+        (Some("header-menu"), Some("open"), None, None) => NestedIpcRequest::HeaderMenu(true),
+        (Some("header-menu"), Some("closed"), None, None) => NestedIpcRequest::HeaderMenu(false),
         _ => NestedIpcRequest::Invalid,
     }
 }
@@ -967,6 +974,22 @@ impl FloworkState {
             .is_some_and(|credentials| credentials.pid == expected_pid)
     }
 
+    fn is_header_shell_window(&self, window: &Window) -> bool {
+        if !self.is_shell_window(window) {
+            return false;
+        }
+        let Some(surface) = window.wl_surface() else {
+            return false;
+        };
+        compositor::with_states(&surface, |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()
+                .and_then(|attributes| attributes.lock().ok())
+                .is_some_and(|attributes| attributes.title.as_deref() == Some(HEADER_WINDOW_TITLE))
+        })
+    }
+
     fn is_shell_surface(&self, surface: &WlSurface) -> bool {
         self.space
             .elements()
@@ -1262,10 +1285,29 @@ impl FloworkState {
                 self.pending_screenshot = Some(path.clone());
                 json!({"ok": true, "path": path})
             }
+            NestedIpcRequest::HeaderMenu(open) => match self.set_header_menu_open(open) {
+                Ok(()) => json!({"ok": true}),
+                Err(error) => json!({"ok": false, "error": error}),
+            },
             NestedIpcRequest::Invalid => {
                 json!({"ok": false, "error": "Invalid nested IPC request."})
             }
         }
+    }
+
+    fn set_header_menu_open(&mut self, open: bool) -> Result<(), String> {
+        if open {
+            let header = self
+                .space
+                .elements()
+                .find(|window| self.is_header_shell_window(window))
+                .cloned()
+                .ok_or_else(|| "Flowork header surface is not mapped.".to_string())?;
+            self.space.raise_element(&header, true);
+        }
+        self.header_menu_open = open;
+        self.refresh_pointer_focus();
+        Ok(())
     }
 
     fn new_window_location(&self) -> Point<i32, Logical> {
@@ -1345,6 +1387,16 @@ impl FloworkState {
         self.space.elements().rev().find_map(|window| {
             let window_location = self.space.element_location(window)?;
             let render_location = window_location - window.geometry().loc;
+            if self.is_header_shell_window(window) {
+                let input_height = if self.header_menu_open {
+                    HEADER_MENU_OPEN_INPUT_HEIGHT
+                } else {
+                    HEADER_MENU_CLOSED_INPUT_HEIGHT
+                };
+                if location.y - f64::from(render_location.y) >= input_height {
+                    return None;
+                }
+            }
             let mut bounding_box = window.bbox_with_popups();
             bounding_box.loc += render_location;
             if !bounding_box.to_f64().contains(location) {
@@ -2392,6 +2444,7 @@ fn create_state(
         window_ids: Vec::new(),
         next_window_id: 1,
         pending_screenshot: None,
+        header_menu_open: false,
     };
 
     Ok((state, ipc_socket_cleanup))
@@ -3035,6 +3088,18 @@ mod tests {
         ));
         assert!(matches!(
             parse_nested_ipc_request("capture\t/tmp/output.png"),
+            NestedIpcRequest::Invalid
+        ));
+        assert!(matches!(
+            parse_nested_ipc_request("header-menu\topen"),
+            NestedIpcRequest::HeaderMenu(true)
+        ));
+        assert!(matches!(
+            parse_nested_ipc_request("header-menu\tclosed"),
+            NestedIpcRequest::HeaderMenu(false)
+        ));
+        assert!(matches!(
+            parse_nested_ipc_request("header-menu\ttrue"),
             NestedIpcRequest::Invalid
         ));
     }
