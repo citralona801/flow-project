@@ -28,7 +28,7 @@ terminal has a libseat session and can open the seat's DRM card device nodes:
 
 ```sh
 cargo run --manifest-path core/engine/flowork-compositor/Cargo.toml \
-  --features drm-probe --bin flowork-drm-probe
+  --no-default-features --features drm-probe --bin flowork-drm-probe
 ```
 
 Run this directly from the active `tty3`, not from a terminal emulator or

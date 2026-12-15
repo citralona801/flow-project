@@ -93,7 +93,8 @@ def check_compositor_drm_backend(compositor: Path) -> str | None:
     if "Compiled DRM backend: enabled" not in result.stdout:
         return (
             "The configured compositor was built without DRM support. Rebuild it "
-            "with --release --features drm before starting this test."
+            "with --release --no-default-features --features drm before starting "
+            "this test."
         )
     return None
 
