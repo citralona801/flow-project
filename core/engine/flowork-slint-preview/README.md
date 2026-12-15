@@ -6,11 +6,13 @@ tema spatial, dan aksi desktop; compositor tetap menangani jendela dan sesi
 Wayland.
 
 Build Slint shell hanya mengaktifkan backend Winit Wayland; backend X11 Slint
-tidak disertakan. `x11rb` masih ada sebagai dependency transitif Slint
-`arboard` pada Linux dan dicatat sebagai sisa dependency, bukan backend display
-yang diaktifkan. Jalankan shell di sesi Wayland Flowork. Dukungan kompatibilitas
-XWayland, bila dibutuhkan aplikasi lain, tetap dikendalikan compositor dan
-terpisah dari backend shell.
+tidak disertakan. Patch lokal pada `i-slint-backend-winit` mempertahankan
+clipboard `smithay-clipboard` pada Wayland dan mengaktifkan `arboard` hanya
+bersama feature X11 eksplisit. Dependency graph Linux Wayland (termasuk
+`renderer-wgpu`) kini tidak memuat `arboard`, `x11rb`, atau `x11-dl`. Jalur
+clipboard lintas-aplikasi tetap harus divalidasi saat runtime. Dukungan
+kompatibilitas XWayland, bila dibutuhkan aplikasi lain, tetap dikendalikan
+compositor dan terpisah dari backend shell.
 
 Jalankan dari root repository:
 
