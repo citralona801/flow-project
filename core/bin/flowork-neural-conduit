@@ -1335,9 +1335,7 @@ class QuickSessionSwitcher(Gtk.Window):
 
 class ThinHistoryVault(Gtk.Window):
     """
-    Sovereign Thin History Vault & Chatbot Transcript Inspector.
-    Pure Optical Crystal Glass (Translucent Obsidian, Specular Rim #00ff66/#00f2fe).
-    Clean, thin, minimalist floating session ledger and chatbot conversation viewer.
+    Legacy history data bridge. The duplicate chat window is retired in favor of Spatial Chat.
     """
     def __init__(self, conduit):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
@@ -1723,24 +1721,7 @@ class ThinHistoryVault(Gtk.Window):
             self.conduit.btn_history.get_style_context().remove_class("active-vault")
 
     def toggle_vault(self):
-        if self.get_visible():
-            self.hide()
-        else:
-            self.update_position()
-            self.load_sessions()
-            # DIRECT NAVIGATION: Jump directly to the latest active chat session transcript view
-            if self.sessions:
-                self.show_all()
-                self.open_transcript_view(self.sessions[0])
-                self.present()
-            else:
-                self.show_sessions_view()
-                self.search_entry.set_text("")
-                self.show_all()
-                self.present()
-                self.search_entry.grab_focus()
-            if hasattr(self.conduit, "btn_history"):
-                self.conduit.btn_history.get_style_context().add_class("active-vault")
+        return
 
     def on_new_chat_triggered(self, widget):
         self.hide()
@@ -5849,7 +5830,7 @@ class FloworkNeuralConduit(Gtk.Window):
         self.btn_connector.add(self.lbl_conn)
         self.main_box.pack_start(self.btn_connector, False, False, 0)
 
-        # 3. Left Cluster: New Chat Button (Relocated to Session Vault to eliminate misclicks)
+        # 3. New Chat remains available through Ctrl+N and /new; the legacy vault UI is retired.
         self.btn_new_chat = Gtk.Button()
         self.btn_new_chat.set_tooltip_text("New Session (+ New Chat)")
         self.btn_new_chat.connect("clicked", self.on_new_chat_clicked)
@@ -5864,13 +5845,11 @@ class FloworkNeuralConduit(Gtk.Window):
         self.lbl_hist = Gtk.Label()
         self.lbl_hist.set_markup("<span size='medium' weight='bold' color='#00f2fe'>⟲</span>")
         self.btn_history.add(self.lbl_hist)
-        self.main_box.pack_start(self.btn_history, False, False, 0)
         # Separator Hairline
         sep1 = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
         sep1.set_valign(Gtk.Align.CENTER)
         sep1.set_margin_start(3)
         sep1.set_margin_end(3)
-        self.main_box.pack_start(sep1, False, False, 0)
 
         # 5. Center Input Cluster: [Attachment Chip] + [Entry]
         self.input_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -6110,7 +6089,7 @@ class FloworkNeuralConduit(Gtk.Window):
         self.apply_css()
 
         # Enforce that only neural entry holds keyboard focus
-        for btn in [self.btn_reactor, self.btn_connector, self.btn_new_chat, self.btn_history,
+        for btn in [self.btn_reactor, self.btn_connector, self.btn_new_chat,
                     self.btn_toggle_tab, self.btn_screenshot, self.btn_attach, self.btn_voice, self.btn_send,
                     self.btn_remove_attach]:
             btn.set_can_focus(False)
@@ -8966,9 +8945,7 @@ class FloworkNeuralConduit(Gtk.Window):
         threading.Thread(target=_open_conn, daemon=True).start()
 
     def on_toggle_history_vault(self, widget=None):
-        if hasattr(self, "history_vault"):
-            self.history_vault.toggle_vault()
-            subprocess.Popen(["flowork-sound-forge", "play", "pop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return
 
     def on_history_clicked(self, widget=None):
         if hasattr(self, "btn_history"):

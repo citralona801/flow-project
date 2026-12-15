@@ -1,15 +1,15 @@
 {
   "format_version": "1.1",
-  "generated_at": "2026-12-14T07:17:09Z",
+  "generated_at": "2026-12-15T01:16:46Z",
   "version": "1.0.0",
-  "manifest_id": "a419e6634a8c750ee03a0a5805a6c66b64a66f366b7d3110bdc9113212175620",
-  "commit": "2464a95c1206ffa02ce4c436469e9a88c3dd7edc",
+  "manifest_id": "c4052ca29b0d1cd95dbb62d9a72e1f7bdc6ae5f3ea582d7317525ccc67e8263d",
+  "commit": "c44e7c8770f3399da7c87f31f5fda901661a462c",
   "branch": "main",
   "repository": "https://github.com/flowork-os/AI-Operating-System-AI-OS-.git",
   "raw_base_url": "https://raw.githubusercontent.com/flowork-os/AI-Operating-System-AI-OS-/main",
-  "total_files": 24063,
+  "total_files": 24064,
   "total_symlinks": 184,
-  "total_bytes": 909517944,
+  "total_bytes": 909515650,
   "files": {
     "core/README.md": {
       "sha256": "c7121ba539987cbc0bf2280050d53059dafa76c55bf378bfde576ad22db75e8c",
@@ -8100,8 +8100,8 @@
       "target": "/opt/floworkos/bin/flowork-landlock"
     },
     "core/bin/flowork-neural-conduit": {
-      "sha256": "3b0c4790a309d8f8344b0b02563bc69f4bfef669d0396cda2fafdbfa1fd25eb3",
-      "size": 450559,
+      "sha256": "f7a26a0d21973408e7f8e6349b10180ca391e475ee8415b62c02b9739461fcd3",
+      "size": 449353,
       "mode": "775",
       "target": "/opt/floworkos/bin/flowork-neural-conduit"
     },
@@ -8380,6 +8380,12 @@
       "size": 104,
       "mode": "775",
       "target": "/opt/floworkos/bin/flowork-digital-clock-hud"
+    },
+    "core/bin/flowork-nitro-purge": {
+      "sha256": "e9d44596ab28e671366ab0fdf6fe55915f88b56c37196893bde60fc380064065",
+      "size": 665,
+      "mode": "775",
+      "target": "/opt/floworkos/bin/flowork-nitro-purge"
     },
     "core/bin/mrflow-session.sh": {
       "sha256": "c0f8cc9d98f64e7cf28a41002059e9c1eda0b69ad67f6ec7609eabf2826b20af",
@@ -9120,14 +9126,14 @@
       "target": "/opt/floworkos/theme/flowork-motion-ambient.py"
     },
     "core/theme/flowork-quantum-rail.py": {
-      "sha256": "00d0ac5a4f3dcbcba18f67d780c43acf7bae7443a2308ba9e71695c39ea2d8c2",
-      "size": 13268,
+      "sha256": "70484311a4c79d5e933d1a4b691cd12f16f821f2fde0b24c8549408f27f95faf",
+      "size": 11783,
       "mode": "775",
       "target": "/opt/floworkos/theme/flowork-quantum-rail.py"
     },
     "core/theme/current-theme.json": {
-      "sha256": "78772d1514c592d4007d795f021ba7ca0c302599ba35f97bb1c7b5d7884a8c64",
-      "size": 765,
+      "sha256": "a79fbcc08a482dc79c33c724367dab9c8ab91b661f077c2aae9dce76f8ada7a4",
+      "size": 770,
       "mode": "664",
       "target": "/opt/floworkos/theme/current-theme.json"
     },
@@ -9144,8 +9150,8 @@
       "target": "/opt/floworkos/theme/dock-default.json"
     },
     "core/theme/motion-config.json": {
-      "sha256": "13bddca58636dc1c695d7690816abc78618e5c0650a67e2401e1945f73563416",
-      "size": 158,
+      "sha256": "50590d838ec8e38d0245aebf700c6d4204ed7a8cc8e3807947a1e711457035d3",
+      "size": 163,
       "mode": "664",
       "target": "/opt/floworkos/theme/motion-config.json"
     },
@@ -9234,8 +9240,8 @@
       "target": "/opt/floworkos/theme/flowork-wallpaper-settings.py"
     },
     "core/theme/current-wallpaper.path": {
-      "sha256": "c259ca1d78a2e06417147cc43065fe2aa0abee90416713771706534f3ffb5901",
-      "size": 50,
+      "sha256": "3b3ad5707b0d91477a026a4caade90e62b476a426f673636d26986ee214b690d",
+      "size": 55,
       "mode": "664",
       "target": "/opt/floworkos/theme/current-wallpaper.path"
     },
@@ -129870,8 +129876,8 @@
       "target": "/opt/floworkos/iso-builder/build-live-iso.sh"
     },
     "core/iso-builder/release-iso.sh": {
-      "sha256": "171d9ce82105c3885525aec269cdeb66ad43ac1896ee8f483f45a5589f4faac8",
-      "size": 19815,
+      "sha256": "4eb380a45cde661251c6a5088b2a86d4dcc79da7a05f6af8f34cc1b61e97dc9c",
+      "size": 19829,
       "mode": "775",
       "target": "/opt/floworkos/iso-builder/release-iso.sh"
     },
@@ -130338,7 +130344,7 @@
       "target": "/opt/floworkos/connector/config/settings.json"
     },
     "core/connector/config/models.json": {
-      "sha256": "084330caa07302759c6428f0682c0ff413e07b782db08d5f6350ae8f09a2e4db",
+      "sha256": "8d04ae0a5452a5028cc4520db9570bf89821421f4be0491c26d3de2845b3dcd0",
       "size": 11452,
       "mode": "664",
       "target": "/opt/floworkos/connector/config/models.json"
@@ -130380,8 +130386,8 @@
       "target": "/opt/floworkos/cache/last30days_widget.json"
     },
     "core/session/flowork-session.sh": {
-      "sha256": "cf9e73ab7f31d6ce589f023386defad337ae8ea6264c52a61a278258b64a7ab8",
-      "size": 34368,
+      "sha256": "2b46d9ed36f949d9f622d3abbc55555e25d5db8696aebcb8d3a9d0a9d22adf3b",
+      "size": 34057,
       "mode": "775",
       "target": "/opt/floworkos/session/flowork-session.sh"
     },
@@ -144018,8 +144024,8 @@
       "target": "/opt/floworkos/iso-builder/build-live-iso.sh"
     },
     "iso-builder/release-iso.sh": {
-      "sha256": "171d9ce82105c3885525aec269cdeb66ad43ac1896ee8f483f45a5589f4faac8",
-      "size": 19815,
+      "sha256": "4eb380a45cde661251c6a5088b2a86d4dcc79da7a05f6af8f34cc1b61e97dc9c",
+      "size": 19829,
       "mode": "775",
       "target": "/opt/floworkos/iso-builder/release-iso.sh"
     },

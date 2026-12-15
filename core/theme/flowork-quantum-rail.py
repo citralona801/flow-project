@@ -93,26 +93,6 @@ class QuantumRailWindow(Gtk.Window):
             padding: 12px 6px;
         }
 
-        .monolith-btn {
-            background: linear-gradient(180deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.06) 100%);
-            border: 1px solid rgba(255, 255, 255, 0.18);
-            border-top: 1px solid rgba(255, 255, 255, 0.45);
-            border-radius: 22px;
-            color: #ffffff;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 13px;
-            font-weight: 800;
-            padding: 10px 4px;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.40);
-            transition: all 180ms cubic-bezier(0.16, 1, 0.3, 1);
-        }
-        .monolith-btn:hover {
-            background: linear-gradient(180deg, rgba(0, 255, 102, 0.25) 0%, rgba(255, 255, 255, 0.18) 100%);
-            border-color: rgba(0, 255, 102, 0.60);
-            box-shadow: 0 0 16px rgba(0, 255, 102, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.60);
-            color: #ffffff;
-        }
-
         .divider {
             background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.30) 50%, transparent 100%);
             margin: 6px 4px;
@@ -195,13 +175,6 @@ class QuantumRailWindow(Gtk.Window):
         self.card.get_style_context().add_class('quantum-rail-panel')
         self.add(self.card)
 
-        # 1. Monolith Emblem [F_] (Triggers Flowork Center Reactor HUD)
-        self.monolith_btn = Gtk.Button(label="F_")
-        self.monolith_btn.get_style_context().add_class('monolith-btn')
-        self.monolith_btn.set_tooltip_text("Flowork Center Reactor HUD")
-        self.monolith_btn.connect("clicked", self._on_reactor_clicked)
-        self.card.pack_start(self.monolith_btn, False, False, 0)
-
         # Top Divider
         div1 = Gtk.Box()
         div1.get_style_context().add_class('divider')
@@ -261,9 +234,6 @@ class QuantumRailWindow(Gtk.Window):
             btn.set_tooltip_text(tooltip)
             btn.connect("clicked", callback)
             self.card.pack_start(btn, False, False, 0)
-
-    def _on_reactor_clicked(self, widget):
-        subprocess.Popen(["/opt/floworkos/bin/flowork-center-reactor-hud"])
 
     def _on_sphere_clicked(self, widget, desk_idx):
         try:

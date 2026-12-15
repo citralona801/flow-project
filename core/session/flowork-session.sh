@@ -618,7 +618,6 @@ if command -v systemctl >/dev/null 2>&1; then
   systemctl --user start xfce4-notifyd.service 2>/dev/null || true
   systemctl --user start flowork-panel.service 2>/dev/null || true
   systemctl --user start flowork-wallpaper-sync.service 2>/dev/null || true
-  systemctl --user start flowork-motion-ambient.service 2>/dev/null || true
   systemctl --user start flowork-voice-daemon.service 2>/dev/null || true
   systemctl --user start flowork-compositor.service 2>/dev/null || true
   systemctl --user start flowork-menu-autoclose.service 2>/dev/null || true
@@ -709,10 +708,7 @@ if [ -f "$FLOWORK_OS_ROOT/theme/wallpaper-sync-daemon.py" ] && ! pgrep -f "wallp
   python3 -u "$FLOWORK_OS_ROOT/theme/wallpaper-sync-daemon.py" >/dev/null 2>&1 &
 fi
 
-# Fallback Motion Ambient Reactor & Conversational Voice Daemon
-if [ -f "$FLOWORK_OS_ROOT/theme/flowork-motion-ambient.py" ] && ! pgrep -f "flowork-motion-ambient.py" >/dev/null 2>&1; then
-  python3 -u "$FLOWORK_OS_ROOT/theme/flowork-motion-ambient.py" >/dev/null 2>&1 &
-fi
+# Fallback Conversational Voice Daemon
 if [ -f "$FLOWORK_OS_ROOT/engine/personaplex/voice_daemon.py" ] && ! pgrep -f "voice_daemon.py" >/dev/null 2>&1; then
   python3 -u "$FLOWORK_OS_ROOT/engine/personaplex/voice_daemon.py" >/dev/null 2>&1 &
 fi

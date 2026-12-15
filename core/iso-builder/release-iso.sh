@@ -457,7 +457,7 @@ PYEOF
         -H "Expect:" \
         -o "${resp_file}" \
         -w "%{http_code}" \
-        "${UPLOAD_URL}?name=${asset_name}")
+        "${UPLOAD_URL}?name=${asset_name}" || echo "000")
 
     if [ "${up_http}" != "201" ]; then
         echo -e "${RED}[ERROR] Upload failed for ${asset_name} (HTTP ${up_http}). Draft release ID=${RELEASE_ID} preserved for resume.${RESET}" >&2

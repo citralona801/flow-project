@@ -20,7 +20,7 @@
   "trough_border": "rgba(0, 255, 102, 0.40)",
   "corner_radius": 24,
   "blur_strength": 11,
-  "wallpaper": "/opt/floworkos/theme/flowork-quantum-wallpaper.png",
+  "wallpaper": "/opt/floworkos/theme/wallpapers/flowork-aurora-dark.jpg",
   "gtk_theme": "Flowork-Quantum-Glass",
   "icon_theme": "Flowork-Quantum-Glass",
   "timestamp": "2026-11-27T06:06:31.345159"

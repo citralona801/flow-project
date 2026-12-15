@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""
+Flowork OS — Sovereign Nitro Purge & RAM Tachometer Cockpit Widget
+Native circular sports car cockpit purge widget.
+"""
+import os
+import sys
+import marshal
+
+PYC_PATH = "/opt/floworkos/share/flowork-nitro-purge/flowork-nitro-purge.pyc"
+if not os.path.exists(PYC_PATH):
+    PYC_PATH = "/opt/floworkos/bin/__pycache__/flowork-nitro-purgecpython-312.pyc"
+
+try:
+    with open(PYC_PATH, "rb") as f:
+        f.seek(16)
+        code = marshal.load(f)
+    exec(code, {"__name__": "__main__", "__file__": "/opt/floworkos/bin/flowork-nitro-purge"})
+except Exception as e:
+    sys.stderr.write(f"Nitro Purge Launch Failure: {e}\n")
+    sys.exit(1)
