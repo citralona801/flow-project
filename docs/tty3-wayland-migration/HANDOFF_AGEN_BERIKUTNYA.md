@@ -24,6 +24,44 @@ Proyek: Flowork OS — migrasi bertahap ke Smithay + Slint + wgpu
   Jangan membatalkan atau menimpa perubahan kerja yang sudah ada.
 - Catat perubahan dan hasil uji di roadmap, serta simpan log di folder ini.
 
+## Checkpoint kontinuitas sesi — 2026-12-15 15:17 WIB
+
+- User melaporkan logout menghilangkan percakapan Copilot dan jendela Chrome.
+  Chat Copilot dan profil Chrome adalah penyimpanan terpisah; file ini adalah
+  checkpoint konteks untuk melanjutkan pekerjaan, bukan salinan transcript
+  Copilot yang bisa membuka ulang sesi chat.
+- Batas operasional saat ini: sesi kerja berada di TTY3 dan timer recovery akan
+  mengaktifkan TTY7 sekitar lima jam setelah dimulai. Jangan menyentuh,
+  menghentikan, mengubah, atau mengaktifkan TTY7; jangan menjalankan DRM
+  takeover atau logout compositor saat timer/sesi aktif tanpa izin eksplisit.
+  Hanya edit/test lokal yang tidak menjalankan launcher atau mengubah sesi.
+- Launcher Chrome TTY3 diperbarui agar memakai profil persisten
+  `~/.local/share/flowork/tty3-chrome-profile`, meminta pemulihan sesi Chrome,
+  dan tidak menghapus profil saat cleanup. Profil ini terpisah dari profil
+  Chrome TTY7. Tiga tes regresi profil dan tes cleanup proses (4/4 total), serta
+  `py_compile` lulus. Perubahan belum diuji dengan menjalankan launcher atau
+  Chrome karena itu akan memulai DRM takeover. Jendela Chrome tidak dapat tetap
+  tampil setelah compositor logout, namun data profil dan sesi yang berhasil
+  disimpan akan tersedia saat sesi Chrome TTY3 berikutnya.
+- README menjelaskan lokasi profil dan batas pemulihan. Copilot chat tetap perlu
+  dilanjutkan dari session history VS Code jika tersedia; jika tidak, gunakan
+  checkpoint ini dan simpan checkpoint baru sebelum logout berikutnya.
+- Audit dependency graph lalu memperbaiki dua kebocoran X11 pada build target:
+  feature Smithay `backend_winit` kini terpisah sebagai `nested-winit`, dan
+  patch lokal Slint membatasi `arboard` ke feature `x11` eksplisit.
+  Graph compositor DRM-only tidak memuat Winit/X11; graph Slint Linux Wayland +
+  WGPU tidak memuat `arboard`, `x11rb`, atau `x11-dl`. Validasi ulang lulus:
+  compositor default 16/16, DRM-only 18/18, DRM + XWayland compat 21/21;
+  Slint 61/61, WGPU check, dan check feature X11 compatibility. Formatting dan
+  diff check bersih. `cargo` default di `/opt/floworkos/bin` adalah 1.75 dan
+  tidak bisa membaca lockfile v4; gunakan `RUSTUP_HOME=/home/mrflow/.rustup
+  PATH=/home/mrflow/.cargo/bin:$PATH cargo +stable ...`.
+- Semua validasi di atas hanya source/build lokal. Tidak menjalankan browser,
+  launcher, compositor, DRM takeover, atau menyentuh TTY7. Gate runtime visual,
+  clipboard lintas-aplikasi, klik picker, Chrome restore, portal, parity input,
+  dan migrasi aplikasi/desktop GTK tetap terbuka; lanjutkan satu gate lokal atau
+  runtime yang aman pada satu waktu, jangan klaim migrasi selesai.
+
 ## KONDISI DAN BUKTI TERAKHIR
 
 - TTY7 dan service desktop host dipertahankan aktif. Tidak ada DRM takeover

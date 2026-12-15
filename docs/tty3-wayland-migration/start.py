@@ -8,23 +8,23 @@ import re
 import shutil
 import signal
 import socket
+import stat
 import struct
 import subprocess
 import sys
-import tempfile
 import threading
 import time
-from urllib.parse import urlparse
 from datetime import datetime
 from pathlib import Path
 from queue import Empty, Queue
 from typing import TextIO
+from urllib.parse import urlparse
 
 
 TTY_NAME = "/dev/tty3"
 RETURN_TTY = "tty7"
 RETURN_SESSION = "c1"
-LOG_DIR = Path("/home/mrflow/Downloads/tty3")
+LOG_DIR = Path("/home/mrflow/Downloads/tty3-evidence")
 COMPOSITOR = Path(
     "/home/mrflow/Downloads/DESKTOP-AGENT/core/engine/flowork-compositor/target/release/flowork-compositor"
 )
@@ -35,11 +35,39 @@ SHELL = Path(
     "/home/mrflow/Downloads/DESKTOP-AGENT/core/engine/flowork-slint-preview/target/release/flowork-slint-preview"
 )
 CHROME = Path("/usr/local/bin/google-chrome")
-MIN_SECONDS = 15
-MAX_SECONDS = 900
+MIN_SECONDS = 60
+MAX_SECONDS = 5 * 60 * 60
 RECOVERY_MARGIN_SECONDS = 25
-SOCKET_READY = re.compile(r"DRM Wayland socket ready: (\S+)")
+SOCKET_READY = re.compile(r"DRM Wayland socket ready: ([^\s.]+)")
 WAYLAND_SOCKET_TIMEOUT_SECONDS = 5
+BROWSER_SHUTDOWN_GRACE_SECONDS = 8
+
+
+def chrome_profile_path(home: Path | None = None) -> Path:
+    return (home or Path.home()) / ".local/share/flowork/tty3-chrome-profile"
+
+
+def prepare_chrome_profile(profile_dir: Path) -> None:
+    profile_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    profile_stat = profile_dir.lstat()
+    if not stat.S_ISDIR(profile_stat.st_mode) or profile_stat.st_uid != os.getuid():
+        raise RuntimeError(
+            f"Chrome profile must be a directory owned by the current user: {profile_dir}"
+        )
+
+
+def chrome_command(url: str, profile_dir: Path) -> list[str]:
+    return [
+        str(CHROME),
+        "--ozone-platform=wayland",
+        "--disable-vulkan",
+        f"--user-data-dir={profile_dir}",
+        "--restore-last-session",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--new-window",
+        url,
+    ]
 
 
 class TeeStream:
@@ -74,6 +102,27 @@ class TeeStream:
 def fail(message: str) -> int:
     print(f"ERROR: {message}", file=sys.stderr)
     return 1
+
+
+def check_compositor_drm_backend(compositor: Path) -> str | None:
+    try:
+        result = subprocess.run(
+            [str(compositor), "--help"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"Could not inspect compositor build capabilities: {error}"
+    if result.returncode:
+        return f"Compositor capability check failed with exit {result.returncode}."
+    if "Compiled DRM backend: enabled" not in result.stdout:
+        return (
+            "The configured compositor was built without DRM support. Rebuild it "
+            "with --release --features drm before starting this test."
+        )
+    return None
 
 
 def check_tty3() -> str | None:
@@ -174,16 +223,66 @@ def activate_return_session() -> bool:
 
 
 def terminate_process_group(process: subprocess.Popen[str] | None) -> None:
-    if process is None or process.poll() is not None:
+    if process is None:
         return
+
+    process_group_id = process.pid
     try:
-        os.killpg(process.pid, signal.SIGTERM)
-        process.wait(timeout=4)
+        os.killpg(process_group_id, signal.SIGTERM)
     except ProcessLookupError:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
         return
+
+    deadline = time.monotonic() + 4
+    try:
+        process.wait(timeout=max(0, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
+        pass
+
+    while True:
+        try:
+            os.killpg(process_group_id, 0)
+        except ProcessLookupError:
+            break
+        if time.monotonic() >= deadline:
+            try:
+                os.killpg(process_group_id, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            break
+        time.sleep(0.05)
+
+    if process.poll() is None:
         process.wait()
+
+
+def wait_for_browser_startup(browser: subprocess.Popen[str], log: TextIO) -> bool:
+    try:
+        browser.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        return True
+
+    if browser.returncode:
+        raise RuntimeError(
+            f"Chrome exited during startup with status {browser.returncode}; "
+            "inspect the compositor/browser log."
+        )
+
+    message = (
+        "Chrome launcher exited successfully during startup. Keeping the TTY3 "
+        "compositor session active; launch Chrome from the Flowork app launcher "
+        "if no browser window appeared."
+    )
+    print(message)
+    log.write(message + "\n")
+    log.flush()
+    return False
 
 
 def read_output(process: subprocess.Popen[str], lines: Queue[str | None]) -> None:
@@ -195,12 +294,43 @@ def read_output(process: subprocess.Popen[str], lines: Queue[str | None]) -> Non
         lines.put(None)
 
 
-def wait_for_wayland_socket(runtime_dir: Path, socket_name: str) -> None:
+def log_available_compositor_output(lines: Queue[str | None], log: TextIO) -> bool:
+    output_closed = False
+    while True:
+        try:
+            line = lines.get_nowait()
+        except Empty:
+            return output_closed
+        if line is None:
+            output_closed = True
+            continue
+        print(line, end="", flush=True)
+        log.write(line)
+        log.flush()
+
+
+def wait_for_wayland_socket(
+    runtime_dir: Path,
+    socket_name: str,
+    compositor: subprocess.Popen[str],
+    reader: threading.Thread,
+    lines: Queue[str | None],
+    log: TextIO,
+) -> None:
     socket_path = runtime_dir / socket_name
     deadline = time.monotonic() + WAYLAND_SOCKET_TIMEOUT_SECONDS
     last_error: OSError | None = None
 
     while time.monotonic() < deadline:
+        log_available_compositor_output(lines, log)
+        if compositor.poll() is not None:
+            reader.join(timeout=1)
+            log_available_compositor_output(lines, log)
+            raise RuntimeError(
+                f"Compositor exited during Wayland socket readiness "
+                f"(exit {compositor.returncode}); inspect the compositor log."
+            )
+
         client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         client.settimeout(min(0.5, max(0.01, deadline - time.monotonic())))
         try:
@@ -223,10 +353,29 @@ def wait_for_wayland_socket(runtime_dir: Path, socket_name: str) -> None:
             client.close()
         time.sleep(0.05)
 
+    log_available_compositor_output(lines, log)
+    if compositor.poll() is not None:
+        reader.join(timeout=1)
+        log_available_compositor_output(lines, log)
+        raise RuntimeError(
+            f"Compositor exited during Wayland socket readiness "
+            f"(exit {compositor.returncode}); inspect the compositor log."
+        )
+
     raise TimeoutError(
-        f"Wayland socket {socket_name} did not complete a protocol sync within "
-        f"{WAYLAND_SOCKET_TIMEOUT_SECONDS}s: {last_error or socket_path}"
+        f"Wayland socket {socket_path} did not complete a protocol sync within "
+        f"{WAYLAND_SOCKET_TIMEOUT_SECONDS}s: {last_error or 'no response'}"
     )
+
+
+def configure_browser_environment(
+    environment: dict[str, str],
+    runtime_dir: Path,
+    socket_name: str,
+) -> None:
+    environment["XDG_RUNTIME_DIR"] = str(runtime_dir)
+    environment["WAYLAND_DISPLAY"] = socket_name
+    environment.pop("DISPLAY", None)
 
 
 def run_test(seconds: int, url: str, run_id: str) -> int:
@@ -238,7 +387,7 @@ def run_test(seconds: int, url: str, run_id: str) -> int:
         return fail("XDG_RUNTIME_DIR is missing or is not owned by the current user.")
 
     log_path = LOG_DIR / f"drm-browser-{run_id}.log"
-    profile_dir = Path(tempfile.mkdtemp(prefix="flowork-tty3-chrome-", dir=runtime_dir))
+    profile_dir = chrome_profile_path()
     timer_unit = f"flowork-tty3-browser-return-{run_id.replace('-', '')}"
     compositor: subprocess.Popen[str] | None = None
     browser: subprocess.Popen[str] | None = None
@@ -247,12 +396,15 @@ def run_test(seconds: int, url: str, run_id: str) -> int:
     try:
         print(
             "\nThe DRM-master warning is unresolved. The test is time-limited, "
-            "and the recovery timer will reactivate the desktop on TTY7."
+            "and the recovery timer will reactivate the desktop on TTY7. "
+            "TTY7 remains untouched as the fallback session."
         )
         if input("Type TEST to start Smithay, Slint, and Chrome: ").strip() != "TEST":
             print("Cancelled; no DRM takeover was started.")
             return 0
 
+        prepare_chrome_profile(profile_dir)
+        print(f"Chrome uses a persistent TTY3 profile: {profile_dir}")
         start_recovery_timer(timer_unit, seconds + RECOVERY_MARGIN_SECONDS)
         timer_armed = True
         print(
@@ -278,6 +430,7 @@ def run_test(seconds: int, url: str, run_id: str) -> int:
             bufsize=1,
             start_new_session=True,
         )
+        compositor_started_at = time.monotonic()
         lines: Queue[str | None] = Queue()
         reader = threading.Thread(target=read_output, args=(compositor, lines), daemon=True)
         reader.start()
@@ -311,44 +464,46 @@ def run_test(seconds: int, url: str, run_id: str) -> int:
                     f"(exit {compositor.poll()}); inspect {log_path}."
                 )
 
-            wait_for_wayland_socket(runtime_dir, socket_name)
+            wait_for_wayland_socket(
+                runtime_dir,
+                socket_name,
+                compositor,
+                reader,
+                lines,
+                log,
+            )
             readiness_message = f"Wayland socket {socket_name} completed a protocol sync."
             print(readiness_message)
             log.write(readiness_message + "\n")
             log.flush()
 
             browser_env = os.environ.copy()
-            browser_env["XDG_RUNTIME_DIR"] = str(runtime_dir)
-            browser_env["WAYLAND_DISPLAY"] = socket_name
-            browser_env.pop("DISPLAY", None)
+            configure_browser_environment(browser_env, runtime_dir, socket_name)
             browser = subprocess.Popen(
-                [
-                    str(CHROME),
-                    "--ozone-platform=wayland",
-                    "--disable-vulkan",
-                    f"--user-data-dir={profile_dir}",
-                    "--no-first-run",
-                    "--no-default-browser-check",
-                    "--new-window",
-                    url,
-                ],
+                chrome_command(url, profile_dir),
                 env=browser_env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
-            try:
-                browser.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                pass
-            else:
-                raise RuntimeError(
-                    f"Chrome exited during startup with status {browser.returncode}; "
-                    f"inspect {log_path}."
-                )
-            print(f"Started Chrome on {socket_name}; use the browser and Slint shell to test.")
+            if wait_for_browser_startup(browser, log):
+                print(f"Started Chrome on {socket_name}; use the browser and Slint shell to test.")
 
+            browser_shutdown_requested = False
+            browser_shutdown_at = (
+                compositor_started_at
+                + max(0, seconds - BROWSER_SHUTDOWN_GRACE_SECONDS)
+            )
             while compositor.poll() is None:
+                if not browser_shutdown_requested and time.monotonic() >= browser_shutdown_at:
+                    shutdown_message = (
+                        "Closing the Chrome process group before the compositor timeout."
+                    )
+                    print(shutdown_message)
+                    log.write(shutdown_message + "\n")
+                    log.flush()
+                    terminate_process_group(browser)
+                    browser_shutdown_requested = True
                 try:
                     line = lines.get(timeout=0.2)
                 except Empty:
@@ -387,11 +542,6 @@ def run_test(seconds: int, url: str, run_id: str) -> int:
         terminate_process_group(browser)
         terminate_process_group(compositor)
         stop_recovery_timer(timer_unit)
-        if profile_dir.exists():
-            try:
-                shutil.rmtree(profile_dir)
-            except OSError as error:
-                print(f"Could not remove temporary Chrome profile {profile_dir}: {error}", file=sys.stderr)
         if timer_armed and not activate_return_session():
             print("Could not activate TTY7 automatically; press Ctrl+Alt+F7.", file=sys.stderr)
 
@@ -405,6 +555,10 @@ def run_launcher(run_id: str) -> int:
     missing = [str(path) for path in required if not path.is_file() or not os.access(path, os.X_OK)]
     if missing:
         return fail("Missing executable(s): " + ", ".join(missing))
+
+    drm_error = check_compositor_drm_backend(COMPOSITOR)
+    if drm_error:
+        return fail(drm_error)
 
     if not shutil.which("sudo") or not shutil.which("systemd-run"):
         return fail("sudo and systemd-run are required for the automatic recovery timer.")
@@ -435,6 +589,7 @@ def run_launcher(run_id: str) -> int:
 
     print("TTY3 browser test")
     print("This starts Smithay, the native Slint shell, and Google Chrome.")
+    print("TTY7 is reserved as fallback; this test will not stop or modify its session.")
     seconds = get_duration()
     print(f"Selected test duration: {seconds} seconds.")
     url = get_url()

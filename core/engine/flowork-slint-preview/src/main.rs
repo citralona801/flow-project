@@ -93,21 +93,6 @@ struct WorkflowInputSpec {
     extensions: &'static [&'static str],
 }
 
-#[derive(Clone, Copy)]
-enum PendingWorkflowStep {
-    SingleFile(WorkflowInputSpec),
-    FourKImages,
-    FourKAudio,
-    FourKOutputDirectory,
-}
-
-struct PendingWorkflow {
-    workflow_id: i32,
-    step: PendingWorkflowStep,
-    images: Vec<PathBuf>,
-    audio: Option<PathBuf>,
-}
-
 #[derive(Debug)]
 enum AgentTurnEvent {
     SessionStarted {
@@ -1047,22 +1032,6 @@ fn workflow_input_spec(workflow_id: i32) -> Option<WorkflowInputSpec> {
     }
 }
 
-fn four_k_image_spec() -> WorkflowInputSpec {
-    WorkflowInputSpec {
-        title: "Choose images for 4K Render (Ctrl-click to select multiple)",
-        filter: "Image files: .png, .jpg, .jpeg, .webp, .bmp, .tif, .tiff",
-        extensions: &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"],
-    }
-}
-
-fn four_k_audio_spec() -> WorkflowInputSpec {
-    WorkflowInputSpec {
-        title: "Choose audio for 4K Render",
-        filter: "Audio files: .mp3, .wav, .flac, .ogg, .m4a, .aac, .opus",
-        extensions: &["mp3", "wav", "flac", "ogg", "m4a", "aac", "opus"],
-    }
-}
-
 fn validate_workflow_input(path: &Path, spec: WorkflowInputSpec) -> Result<(), String> {
     if !path.is_file() {
         return Err("Choose an existing file.".to_string());
@@ -1099,8 +1068,22 @@ fn build_spatial_workflow_command(
         3 => Command::new("/opt/floworkos/bin/flowork-suno-59s"),
         4 => Command::new("/usr/bin/python3"),
         6 => Command::new("/opt/floworkos/bin/flowork-suno-cover"),
+        7 => {
+            let installed_studio = Path::new("/opt/floworkos/bin/flowork-render-4k-studio");
+            if installed_studio.is_file() {
+                Command::new(installed_studio)
+            } else {
+                let source_studio = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../bin/flowork-render-4k-studio");
+                if !source_studio.is_file() {
+                    return Err("The Flowork 4K Render Studio launcher is not installed.".into());
+                }
+                let mut command = Command::new("/usr/bin/python3");
+                command.arg(source_studio);
+                command
+            }
+        }
         8 => Command::new("/opt/floworkos/bin/flowork-track-split"),
-        7 => return Err("4K Render uses the native Flowork file picker.".into()),
         _ => return Err(format!("Unknown desktop workflow menu: {workflow_id}.")),
     };
 
@@ -1120,63 +1103,12 @@ fn build_spatial_workflow_command(
             let input = input.ok_or_else(|| "Choose an image file first.".to_string())?;
             command.arg("remove-bg").arg(input);
         }
-        6 | 8 => {}
-        7 => return Err("4K Render uses the native Flowork file picker.".into()),
+        6 | 7 | 8 => {}
         _ => return Err(format!("Unknown desktop workflow menu: {workflow_id}.")),
     }
 
     command.stdin(Stdio::null());
     Ok(command)
-}
-
-fn build_4k_render_command(
-    renderer_script: &Path,
-    images: &[PathBuf],
-    audio: &Path,
-    output: &Path,
-) -> Command {
-    let mut command = Command::new("/usr/bin/python3");
-    command
-        .arg(renderer_script)
-        .arg("--audio")
-        .arg(audio)
-        .arg("--output")
-        .arg(output)
-        .arg("--motion")
-        .arg("ken_burns")
-        .arg("--fit")
-        .arg("smart_blur")
-        .arg("--visualizer")
-        .arg("neon_wave")
-        .arg("--mastering")
-        .arg("youtube_lufs")
-        .arg("--encoder")
-        .arg("auto");
-    for image in images {
-        command.arg("--image").arg(image);
-    }
-    command.stdin(Stdio::null());
-    command
-}
-
-fn resolve_4k_renderer_script() -> Result<PathBuf, String> {
-    let installed = PathBuf::from("/opt/floworkos/engine/renderer_4k/renderer_4k.py");
-    if installed.is_file() {
-        return Ok(installed);
-    }
-
-    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../renderer_4k/renderer_4k.py");
-    if source.is_file() {
-        return Ok(source);
-    }
-    Err("The Flowork 4K renderer is not installed.".into())
-}
-
-fn four_k_output_path(directory: &Path, timestamp_nanos: u128) -> Result<PathBuf, String> {
-    if !directory.is_dir() {
-        return Err("Choose an existing output folder.".into());
-    }
-    Ok(directory.join(format!("Flowork_4K_{timestamp_nanos}.mp4")))
 }
 
 fn run_spatial_workflow(
@@ -1226,102 +1158,6 @@ fn show_workflow_error(sender: &Sender<(String, String)>, label: &str, message: 
     if let Err(error) = sender.send((format!("Flowork {label}"), message)) {
         eprintln!("[Flowork workflow] Could not notify the desktop UI: {error}");
     }
-}
-
-fn run_4k_render(
-    images: Vec<PathBuf>,
-    audio: PathBuf,
-    output_directory: PathBuf,
-    error_sender: Sender<(String, String)>,
-    status_sender: Sender<(String, String)>,
-) {
-    thread::spawn(move || {
-        let result = (|| {
-            let image_spec = four_k_image_spec();
-            if images.is_empty() {
-                return Err("Choose at least one image for 4K Render.".to_string());
-            }
-            for image in &images {
-                validate_workflow_input(image, image_spec)?;
-            }
-            validate_workflow_input(&audio, four_k_audio_spec())?;
-            let timestamp = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(|error| format!("Could not create an output filename: {error}"))?
-                .as_nanos();
-            let output = four_k_output_path(&output_directory, timestamp)?;
-            let script = resolve_4k_renderer_script()?;
-            show_workflow_status(
-                &status_sender,
-                "4K Render started",
-                format!("Rendering video to {}.", output.display()),
-            );
-            let status = build_4k_render_command(&script, &images, &audio, &output)
-                .status()
-                .map_err(|error| format!("Could not launch the 4K renderer: {error}"))?;
-            if status.success() {
-                Ok(output)
-            } else {
-                Err(format!("The 4K renderer exited with status {status}."))
-            }
-        })();
-
-        match result {
-            Ok(output) => show_workflow_status(
-                &status_sender,
-                "4K Render complete",
-                format!("Video saved to {}.", output.display()),
-            ),
-            Err(error) => show_workflow_error(&error_sender, "4K Render", error),
-        }
-    });
-}
-
-fn show_workflow_status(sender: &Sender<(String, String)>, title: &str, message: String) {
-    eprintln!("[Flowork workflow] {title}: {message}");
-    if let Err(error) = sender.send((title.to_string(), message)) {
-        eprintln!("[Flowork workflow] Could not notify the desktop UI: {error}");
-    }
-}
-
-fn configure_workflow_picker(
-    ui: &MainWindow,
-    state: &mut FileManagerState,
-    title: &str,
-    filter: &str,
-    extensions: Option<&'static [&'static str]>,
-    multiple: bool,
-    folder_mode: bool,
-) {
-    ui.set_file_browser_open(true);
-    ui.set_workflow_picker_mode(true);
-    ui.set_workflow_picker_title(SharedString::from(title));
-    ui.set_workflow_picker_multiple(multiple);
-    ui.set_workflow_picker_folder_mode(folder_mode);
-    ui.set_agent_attachment_picker_open(false);
-    ui.set_file_error_message(SharedString::default());
-    ui.set_file_info_message(SharedString::from(filter));
-
-    state.selected_paths.clear();
-    state.anchor_index = None;
-    state.folder_search.clear();
-    state.active_tag_filter = None;
-    state.selection_extensions = extensions;
-    ui.set_folder_search_query(SharedString::default());
-    let current_dir = state.current_dir.clone();
-    reload_directory(ui, state, current_dir);
-}
-
-fn close_workflow_picker(ui: &MainWindow, state: &mut FileManagerState) {
-    state.selection_extensions = None;
-    state.selected_paths.clear();
-    state.anchor_index = None;
-    ui.set_workflow_picker_mode(false);
-    ui.set_workflow_picker_multiple(false);
-    ui.set_workflow_picker_folder_mode(false);
-    ui.set_file_browser_open(false);
-    ui.set_file_error_message(SharedString::default());
-    ui.set_file_info_message(SharedString::default());
 }
 
 fn to_slint_running_apps(windows: &[RunningWindow]) -> ModelRc<RunningAppEntry> {
@@ -2232,9 +2068,8 @@ fn main() -> Result<(), slint::PlatformError> {
         pending_rename_target: None,
         context_menu: MenuContextState::default(),
     }));
-    let pending_workflow_input = Rc::new(RefCell::new(None::<PendingWorkflow>));
+    let pending_workflow_input = Rc::new(RefCell::new(None::<(i32, WorkflowInputSpec)>));
     let (workflow_error_sender, workflow_error_receiver) = mpsc::channel();
-    let (workflow_status_sender, workflow_status_receiver) = mpsc::channel();
 
     sync_running_apps(&ui, &header);
     sync_launcher_ui(&ui, &mut launcher_state.borrow_mut());
@@ -2254,42 +2089,26 @@ fn main() -> Result<(), slint::PlatformError> {
         let pending = Rc::clone(&pending_workflow_input);
         let error_sender = workflow_error_sender.clone();
         ui.on_run_spatial_workflow(move |workflow_id| {
-            let Some(ui) = ui_weak.upgrade() else {
-                return;
-            };
-            if workflow_id == 7 {
-                let spec = four_k_image_spec();
-                *pending.borrow_mut() = Some(PendingWorkflow {
-                    workflow_id,
-                    step: PendingWorkflowStep::FourKImages,
-                    images: Vec::new(),
-                    audio: None,
-                });
-                configure_workflow_picker(
-                    &ui,
-                    &mut fm.borrow_mut(),
-                    spec.title,
-                    spec.filter,
-                    Some(spec.extensions),
-                    true,
-                    false,
-                );
-            } else if let Some(spec) = workflow_input_spec(workflow_id) {
-                *pending.borrow_mut() = Some(PendingWorkflow {
-                    workflow_id,
-                    step: PendingWorkflowStep::SingleFile(spec),
-                    images: Vec::new(),
-                    audio: None,
-                });
-                configure_workflow_picker(
-                    &ui,
-                    &mut fm.borrow_mut(),
-                    spec.title,
-                    spec.filter,
-                    Some(spec.extensions),
-                    false,
-                    false,
-                );
+            if let Some(spec) = workflow_input_spec(workflow_id) {
+                if let Some(ui) = ui_weak.upgrade() {
+                    *pending.borrow_mut() = Some((workflow_id, spec));
+                    ui.set_file_browser_open(true);
+                    ui.set_workflow_picker_title(SharedString::from(spec.title));
+                    ui.set_workflow_picker_mode(true);
+                    ui.set_agent_attachment_picker_open(false);
+                    ui.set_file_error_message(SharedString::default());
+                    ui.set_file_info_message(SharedString::from(spec.filter));
+
+                    let mut fs = fm.borrow_mut();
+                    fs.selected_paths.clear();
+                    fs.anchor_index = None;
+                    fs.folder_search.clear();
+                    fs.active_tag_filter = None;
+                    fs.selection_extensions = Some(spec.extensions);
+                    ui.set_folder_search_query(SharedString::default());
+                    let current_dir = fs.current_dir.clone();
+                    reload_directory(&ui, &mut fs, current_dir);
+                }
             } else {
                 run_spatial_workflow(workflow_id, None, error_sender.clone());
             }
@@ -2301,120 +2120,38 @@ fn main() -> Result<(), slint::PlatformError> {
         let fm = Rc::clone(&fm_state);
         let pending = Rc::clone(&pending_workflow_input);
         let error_sender = workflow_error_sender.clone();
-        let status_sender = workflow_status_sender.clone();
         ui.on_workflow_file_confirmed(move || {
             if let Some(ui) = ui_weak.upgrade() {
-                let Some(step) = pending.borrow().as_ref().map(|workflow| workflow.step) else {
+                let Some((workflow_id, spec)) = *pending.borrow() else {
                     ui.set_file_error_message(SharedString::from(
                         "No file-based workflow is awaiting input.",
                     ));
                     return;
                 };
                 let selected = fm.borrow().selected_paths.clone();
-                match step {
-                    PendingWorkflowStep::SingleFile(spec) => {
-                        if selected.len() != 1 {
-                            ui.set_file_error_message(SharedString::from(
-                                "Select exactly one file to continue.",
-                            ));
-                            return;
-                        }
-                        if let Err(error) = validate_workflow_input(&selected[0], spec) {
-                            ui.set_file_error_message(SharedString::from(error));
-                            return;
-                        }
-                        let workflow_id = pending
-                            .borrow_mut()
-                            .take()
-                            .expect("pending workflow was checked above")
-                            .workflow_id;
-                        close_workflow_picker(&ui, &mut fm.borrow_mut());
-                        run_spatial_workflow(
-                            workflow_id,
-                            Some(selected[0].clone()),
-                            error_sender.clone(),
-                        );
-                    }
-                    PendingWorkflowStep::FourKImages => {
-                        if selected.is_empty() {
-                            ui.set_file_error_message(SharedString::from(
-                                "Select at least one image to continue.",
-                            ));
-                            return;
-                        }
-                        let spec = four_k_image_spec();
-                        for image in &selected {
-                            if let Err(error) = validate_workflow_input(image, spec) {
-                                ui.set_file_error_message(SharedString::from(error));
-                                return;
-                            }
-                        }
-                        if let Some(workflow) = pending.borrow_mut().as_mut() {
-                            workflow.images = selected;
-                            workflow.step = PendingWorkflowStep::FourKAudio;
-                        }
-                        let spec = four_k_audio_spec();
-                        configure_workflow_picker(
-                            &ui,
-                            &mut fm.borrow_mut(),
-                            spec.title,
-                            spec.filter,
-                            Some(spec.extensions),
-                            false,
-                            false,
-                        );
-                    }
-                    PendingWorkflowStep::FourKAudio => {
-                        if selected.len() != 1 {
-                            ui.set_file_error_message(SharedString::from(
-                                "Select exactly one audio file to continue.",
-                            ));
-                            return;
-                        }
-                        if let Err(error) =
-                            validate_workflow_input(&selected[0], four_k_audio_spec())
-                        {
-                            ui.set_file_error_message(SharedString::from(error));
-                            return;
-                        }
-                        if let Some(workflow) = pending.borrow_mut().as_mut() {
-                            workflow.audio = Some(selected[0].clone());
-                            workflow.step = PendingWorkflowStep::FourKOutputDirectory;
-                        }
-                        configure_workflow_picker(
-                            &ui,
-                            &mut fm.borrow_mut(),
-                            "Choose an output folder for the 4K video",
-                            "A uniquely named MP4 will be created in this folder.",
-                            None,
-                            false,
-                            true,
-                        );
-                    }
-                    PendingWorkflowStep::FourKOutputDirectory => {
-                        let output_directory = fm.borrow().current_dir.clone();
-                        let Some(workflow) = pending.borrow_mut().take() else {
-                            ui.set_file_error_message(SharedString::from(
-                                "No 4K Render workflow is awaiting an output folder.",
-                            ));
-                            return;
-                        };
-                        let Some(audio) = workflow.audio else {
-                            ui.set_file_error_message(SharedString::from(
-                                "Choose an audio file before selecting the output folder.",
-                            ));
-                            return;
-                        };
-                        close_workflow_picker(&ui, &mut fm.borrow_mut());
-                        run_4k_render(
-                            workflow.images,
-                            audio,
-                            output_directory,
-                            error_sender.clone(),
-                            status_sender.clone(),
-                        );
-                    }
+                if selected.len() != 1 {
+                    ui.set_file_error_message(SharedString::from(
+                        "Select exactly one file to continue.",
+                    ));
+                    return;
                 }
+                if let Err(error) = validate_workflow_input(&selected[0], spec) {
+                    ui.set_file_error_message(SharedString::from(error));
+                    return;
+                }
+
+                pending.borrow_mut().take();
+                {
+                    let mut fs = fm.borrow_mut();
+                    fs.selection_extensions = None;
+                    fs.selected_paths.clear();
+                    fs.anchor_index = None;
+                }
+                ui.set_workflow_picker_mode(false);
+                ui.set_file_browser_open(false);
+                ui.set_file_error_message(SharedString::default());
+                ui.set_file_info_message(SharedString::default());
+                run_spatial_workflow(workflow_id, Some(selected[0].clone()), error_sender.clone());
             }
         });
     }
@@ -2425,8 +2162,17 @@ fn main() -> Result<(), slint::PlatformError> {
         let pending = Rc::clone(&pending_workflow_input);
         ui.on_workflow_file_cancelled(move || {
             pending.borrow_mut().take();
+            {
+                let mut fs = fm.borrow_mut();
+                fs.selection_extensions = None;
+                fs.selected_paths.clear();
+                fs.anchor_index = None;
+            }
             if let Some(ui) = ui_weak.upgrade() {
-                close_workflow_picker(&ui, &mut fm.borrow_mut());
+                ui.set_workflow_picker_mode(false);
+                ui.set_file_browser_open(false);
+                ui.set_file_error_message(SharedString::default());
+                ui.set_file_info_message(SharedString::default());
             }
         });
     }
@@ -2436,15 +2182,6 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.on_workflow_error_dismissed(move || {
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_workflow_error_open(false);
-            }
-        });
-    }
-
-    {
-        let ui_weak = ui.as_weak();
-        ui.on_workflow_status_dismissed(move || {
-            if let Some(ui) = ui_weak.upgrade() {
-                ui.set_workflow_status_open(false);
             }
         });
     }
@@ -2605,20 +2342,58 @@ fn main() -> Result<(), slint::PlatformError> {
 
     {
         let ui_weak = ui.as_weak();
-        header.on_take_screenshot(move || match capture_agent_screenshot() {
-            Ok(path) => {
-                let message = format!("Screenshot saved to {}", path.display());
-                eprintln!("[Flowork header] {message}");
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_launcher_status_is_error(false);
-                    ui.set_launcher_status_message(SharedString::from(message));
-                }
+        let header_weak = header.as_weak();
+        header.on_take_screenshot(move || {
+            if let Some(header) = header_weak.upgrade() {
+                header.set_screenshot_status(SharedString::from("Capturing screenshot..."));
+                header.set_screenshot_status_is_error(false);
             }
-            Err(error) => {
-                eprintln!("[Flowork header] {error}");
+
+            let worker_ui_weak = ui_weak.clone();
+            let worker_header_weak = header_weak.clone();
+            let spawn_result = thread::Builder::new()
+                .name("flowork-header-screenshot".to_string())
+                .spawn(move || {
+                    let result = capture_agent_screenshot();
+                    let update_ui = move || match result {
+                        Ok(path) => {
+                            let message = format!("Screenshot saved to {}", path.display());
+                            eprintln!("[Flowork header] {message}");
+                            if let Some(header) = worker_header_weak.upgrade() {
+                                header.set_screenshot_status(SharedString::from(message.clone()));
+                                header.set_screenshot_status_is_error(false);
+                            }
+                            if let Some(ui) = worker_ui_weak.upgrade() {
+                                ui.set_launcher_status_is_error(false);
+                                ui.set_launcher_status_message(SharedString::from(message));
+                            }
+                        }
+                        Err(error) => {
+                            eprintln!("[Flowork header] {error}");
+                            if let Some(header) = worker_header_weak.upgrade() {
+                                header.set_screenshot_status(SharedString::from(error.clone()));
+                                header.set_screenshot_status_is_error(true);
+                            }
+                            if let Some(ui) = worker_ui_weak.upgrade() {
+                                ui.set_launcher_status_is_error(true);
+                                ui.set_launcher_status_message(SharedString::from(error));
+                            }
+                        }
+                    };
+                    if let Err(error) = slint::invoke_from_event_loop(update_ui) {
+                        eprintln!("[Flowork header] Could not update screenshot status: {error}");
+                    }
+                });
+            if let Err(error) = spawn_result {
+                let message = format!("Could not start screenshot capture: {error}");
+                eprintln!("[Flowork header] {message}");
+                if let Some(header) = header_weak.upgrade() {
+                    header.set_screenshot_status(SharedString::from(message.clone()));
+                    header.set_screenshot_status_is_error(true);
+                }
                 if let Some(ui) = ui_weak.upgrade() {
                     ui.set_launcher_status_is_error(true);
-                    ui.set_launcher_status_message(SharedString::from(error));
+                    ui.set_launcher_status_message(SharedString::from(message));
                 }
             }
         });
@@ -3803,13 +3578,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(ui) = ui_weak.upgrade() else {
                 return;
             };
-            while let Ok((title, message)) = workflow_status_receiver.try_recv() {
-                ui.set_workflow_status_title(SharedString::from(title));
-                ui.set_workflow_status_message(SharedString::from(message));
-                ui.set_workflow_status_open(true);
-            }
             while let Ok((title, message)) = workflow_error_receiver.try_recv() {
-                ui.set_workflow_status_open(false);
                 ui.set_workflow_error_title(SharedString::from(title));
                 ui.set_workflow_error_message(SharedString::from(message));
                 ui.set_workflow_error_open(true);
@@ -3825,11 +3594,10 @@ fn main() -> Result<(), slint::PlatformError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_4k_render_command, build_spatial_workflow_command, capture_smithay_screenshot_to,
-        extract_presentations, four_k_audio_spec, four_k_image_spec, four_k_output_path,
-        parse_mrflow_stream_event, path_has_allowed_extension, resolve_4k_renderer_script,
-        systemctl_verb, take_ready_speech_chunks, validate_wayland_screenshot_session,
-        workflow_input_spec, MrFlowStreamEvent, WorkflowInputSpec,
+        build_spatial_workflow_command, capture_smithay_screenshot_to, extract_presentations,
+        parse_mrflow_stream_event, path_has_allowed_extension, systemctl_verb,
+        take_ready_speech_chunks, validate_wayland_screenshot_session, workflow_input_spec,
+        MrFlowStreamEvent, WorkflowInputSpec,
     };
     use std::ffi::OsStr;
     use std::io::{BufRead, BufReader, Write};
@@ -3846,7 +3614,7 @@ mod tests {
     }
 
     #[test]
-    fn desktop_workflows_map_to_configured_commands() {
+    fn desktop_workflows_map_to_the_legacy_theme_tools() {
         let input = Path::new("/tmp/flowork-workflow-test.wav");
         let cases = [
             (
@@ -3875,6 +3643,14 @@ mod tests {
                 vec!["remove-bg".into(), input.display().to_string()],
             ),
             (6, "/opt/floworkos/bin/flowork-suno-cover", vec![]),
+            (
+                7,
+                "/usr/bin/python3",
+                vec![Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../bin/flowork-render-4k-studio")
+                    .display()
+                    .to_string()],
+            ),
             (8, "/opt/floworkos/bin/flowork-track-split", vec![]),
         ];
 
@@ -3885,71 +3661,6 @@ mod tests {
             assert_eq!(command.get_program().to_string_lossy(), expected_program);
             assert_eq!(command_args(&command), expected_args);
         }
-    }
-
-    #[test]
-    fn four_k_workflow_does_not_dispatch_to_the_legacy_gtk_launcher() {
-        assert_eq!(
-            build_spatial_workflow_command(7, None).unwrap_err(),
-            "4K Render uses the native Flowork file picker."
-        );
-    }
-
-    #[test]
-    fn four_k_picker_specs_and_command_preserve_multiple_image_inputs() {
-        let images = vec![
-            Path::new("/tmp/one.png").to_path_buf(),
-            Path::new("/tmp/two.jpg").to_path_buf(),
-        ];
-        let audio = Path::new("/tmp/music.wav");
-        let output = Path::new("/tmp/output/Flowork_4K_1.mp4");
-        let script = Path::new("/tmp/renderer_4k.py");
-
-        assert!(four_k_image_spec().title.contains("multiple"));
-        assert!(path_has_allowed_extension(
-            Path::new("cover.WEBP"),
-            four_k_image_spec().extensions
-        ));
-        assert!(path_has_allowed_extension(
-            audio,
-            four_k_audio_spec().extensions
-        ));
-
-        let command = build_4k_render_command(script, &images, audio, output);
-        assert_eq!(command.get_program(), "/usr/bin/python3");
-        assert_eq!(
-            command_args(&command),
-            vec![
-                script.display().to_string(),
-                "--audio".into(),
-                audio.display().to_string(),
-                "--output".into(),
-                output.display().to_string(),
-                "--motion".into(),
-                "ken_burns".into(),
-                "--fit".into(),
-                "smart_blur".into(),
-                "--visualizer".into(),
-                "neon_wave".into(),
-                "--mastering".into(),
-                "youtube_lufs".into(),
-                "--encoder".into(),
-                "auto".into(),
-                "--image".into(),
-                images[0].display().to_string(),
-                "--image".into(),
-                images[1].display().to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn four_k_output_is_created_in_the_selected_existing_directory() {
-        let output =
-            four_k_output_path(Path::new("/tmp"), 42).expect("temporary folder should be valid");
-        assert_eq!(output, Path::new("/tmp/Flowork_4K_42.mp4"));
-        assert!(four_k_output_path(Path::new("/no/such/output-folder"), 42).is_err());
-        assert!(resolve_4k_renderer_script().is_ok());
     }
 
     #[test]

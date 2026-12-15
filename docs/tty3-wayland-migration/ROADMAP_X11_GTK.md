@@ -32,7 +32,7 @@ Inventaris bukti dan pengganti per fitur berada di
 | Domain | Temuan utama | Implikasi |
 |---|---|---|
 | Host sekarang | LightDM → Xorg `:0` → Flowork/XFCE di tty7; GTK 3 aktif pada panel, WM, notifications, network applet. | Host belum menggunakan sesi Smithay. Jangan ganti login aktif saat sesi VS Code/Copilot berjalan. |
-| Source shell/compositor | Smithay build mengaktifkan Winit/X11 dan XWayland; Slint lockfile memuat backend Winit/X11; launcher memakai GDK Wayland lalu X11. Window tracker dan status menu header memakai IPC privat tanpa fallback `wmctrl`/`xprop`. XWayland sekarang hanya di-spawn dengan opt-in eksplisit. | Pisahkan backend development dan kompatibilitas dari target deploy; audit dependency X11 yang masih diperlukan XWayland. |
+| Source shell/compositor | Winit nested kini merupakan feature `nested-winit`; build DRM `--no-default-features --features drm` menghilangkan `winit`, `x11-dl`, dan `x11rb`. Slint Wayland + `renderer-wgpu` memakai clipboard `smithay-clipboard` dan tidak menarik `arboard`/`x11rb`; feature X11 eksplisit tetap mengaktifkan compatibility tersebut. XWayland tetap opt-in. Launcher memakai Wayland dan hanya memberi GDK/X11 display saat private XWayland tersedia. Window tracker/header memakai IPC privat tanpa fallback `wmctrl`/`xprop`. | Pertahankan build DRM tanpa default features dan verifikasi clipboard runtime. Aplikasi host dan sisa compatibility tetap harus dimigrasikan. |
 | OS Flowork | Login LightDM/Slick Greeter/XFCE; session script menyiapkan GTK3, menjalankan compositor, XFCE panel dan `xfwm4`. Sejumlah app Flowork memakai GTK3/WebKit2GTK/GdkX11. | Migrate panel/status/notifications/power dan app GTK sebelum menghapus dependency. Pilih greeter Wayland dengan recovery yang teruji. |
 | Hardware gate | Preflight lolos; uji bounded meluncurkan compositor dan Slint shell, menerima input, lalu menutup device bersih tanpa `SessionLost`. Warning DRM master tetap muncul; output visual dan teks widget belum dibuktikan. | Input event routing terbukti, tetapi Gate 2 tetap terbuka sampai DRM master/scanout serta pemeriksaan visual diklarifikasi. |
 | Gap lintas sistem | Audit lanjutan mencatat clipboard/DnD, portals/file picker, IME/accessibility, screen casting, multi-monitor/DPI/hotplug, login/lock/power, shortcuts, GTK overlays/tray, nested X desktop, Popamp dan packaging. | Daftar bukti, batas kepastian, dan acceptance test ada di bagian “Gap tambahan” pada inventaris. “Tidak ditemukan” bukan bukti fitur tidak tersedia di seluruh sistem. |
@@ -88,6 +88,35 @@ dan rencana uji yang spesifik. Tidak ada perubahan boot/runtime saat audit.
    rustc/cargo 1.75.0 dari `/opt/floworkos/bin`. Uji memakai binary toolchain
    stable dan `RUSTUP_HOME`/`RUSTC` eksplisit, tanpa mengganti toolchain sistem.
    Keputusan produksi tetap menunggu verifikasi fitur lainnya.
+   - [x] Tambahkan fitur Cargo opt-in `renderer-wgpu` pada checkout
+     `Downloads/DESKTOP-AGENT`; fitur mengaktifkan Slint
+     `renderer-femtovg-wgpu` + `unstable-wgpu-30`, sementara `default = []`
+     mempertahankan renderer default. `cargo check --locked` default dan dengan
+     `--features renderer-wgpu`, serta `cargo build --locked
+     --features renderer-wgpu` lulus; dependency tree menunjukkan `wgpu 30.0.2`.
+     Tes default lulus 61/61, formatting dan `git diff --check` bersih, tanpa
+     warning/error. Log:
+     [migration-step-01-wgpu-opt-in-20261215.log](../tty3-evidence/migration-step-01-wgpu-opt-in-20261215.log).
+     [x] Slint default features kini dinonaktifkan dan dipilih eksplisit:
+     backend Winit Wayland saja, dengan renderer FemtoVG/software,
+     accessibility, compatibility API, dan system tray tetap dipertahankan.
+     `cargo tree` mengonfirmasi fitur backend X11 Slint dan `x11-dl` tidak
+     aktif/tertarik; `x11rb` masih transitif melalui dependency Linux `arboard`
+     Slint dan perlu ditinjau sebelum klaim penghapusan dependency X11 penuh.
+     `cargo test --locked` lulus 61/61, `cargo build --locked
+     --features renderer-wgpu`, `cargo fmt --check`, dan `git diff --check`
+     berhasil. Tidak ada sesi/runtime yang diganti atau direstart.
+     Runtime smoke test pada checkout aktual memakai
+     `SLINT_BACKEND=winit-femtovg-wgpu` dan socket Wayland TTY3 yang sudah ada.
+     Proses bertahan sampai batas 12 detik dan dihentikan oleh timeout; tidak
+     ada output stdout/stderr. `HOME` dan `XDG_CONFIG_HOME` diarahkan ke lokasi
+     sementara terisolasi, lalu file sementara dibersihkan. Ini membuktikan
+     proses bertahan, bukan tampilan visual, respons event loop, atau pemilihan
+     backend yang diverifikasi independen. Tidak ada DRM takeover atau sentuhan
+     TTY7.
+     Input, presentasi, multi-window, dan scanout tetap blocker sebelum
+     renderer dijadikan default/cutover. Bukti:
+     [migration-step-02-wgpu-wayland-smoke-20261215.log](../tty3-evidence/migration-step-02-wgpu-wayland-smoke-20261215.log).
 3. [x] Ganti jalur `wmctrl`/`xprop` window tracker dan sinyal root-window menu
    dengan IPC Smithay; tegaskan error bila IPC belum tersedia, bukan fallback
    diam-diam ke window-manager X11. Daftar/focus/close diuji dengan klien
@@ -105,15 +134,20 @@ dan rencana uji yang spesifik. Tidak ada perubahan boot/runtime saat audit.
    shell 1280x720,
    preview lampiran, dan
    runtime.
-5. [~] Compositor native-Wayland-only secara default; XWayland hanya dicoba
-   bila `FLOWORK_ENABLE_XWAYLAND=1` diberikan eksplisit. Ini memisahkan jalur
-   native dari compatibility runtime tanpa menghapus feature atau paket sistem.
+5. [~] Compositor native-Wayland-only secara default; XWayland hanya tersedia
+   bila binary dibangun dengan feature `xwayland-compat` dan dijalankan dengan
+   `FLOWORK_ENABLE_XWAYLAND=1`. Build default tidak mengompilasi integrasi
+   XWayland Smithay.
    Launcher shell sekarang hanya memberi `GDK_BACKEND=wayland,x11` dan `DISPLAY`
    ketika private XWayland display tersedia; pada native-only, GTK client
    dipaksa memakai `GDK_BACKEND=wayland`.
-   Startup compatibility belum diuji dengan klien X11; inventaris aplikasi
-   pemakai/owner dan uji per aplikasi masih terbuka. Jangan jadikan panel/shell
-   Flowork legacy sebagai fallback.
+   `nested-winit` kini merupakan fitur terpisah yang aktif untuk build
+   development, tetapi dikecualikan dari target DRM dengan
+   `--no-default-features`. Slint memisahkan `arboard` ke feature X11 eksplisit;
+   build Wayland target tidak menarik graph X11. Startup compatibility belum
+   diuji dengan klien X11; inventaris aplikasi pemakai/owner dan uji per
+   aplikasi masih terbuka.
+   Jangan jadikan panel/shell Flowork legacy sebagai fallback.
 6. [x] Keputusan target dan acceptance test untuk clipboard/DnD,
    portal/file picker, text-input/IME, accessibility, shortcut global,
    screencast/recording, dan output management dicatat di
@@ -154,7 +188,11 @@ modeset. Log belum membuktikan visual scanout.
 4. [~] Buat [start.py](../tty3-tools/start.py) untuk tes interaktif: validasi TTY3, durasi
    60–18.000 detik (1 menit–5 jam; default 60), URL awal browser, preflight,
    timer recovery berdurasi tes + 25 detik (maksimum 18.025 detik), Chrome Wayland dengan profil
-   sementara, log, dan cleanup. Perbaiki pemeriksaan permission `/dev/tty3`
+   persisten khusus TTY3, log, dan cleanup. Profil berada di
+   `~/.local/share/flowork/tty3-chrome-profile`, terpisah dari profil desktop TTY7;
+   launcher memintanya memulihkan sesi Chrome dan tidak menghapus data profil
+   saat cleanup. Tes unit dan syntax check lulus, tetapi pemulihan sesi dan
+   penyimpanan data pada timeout belum diuji runtime. Perbaiki pemeriksaan permission `/dev/tty3`
    yang terlalu ketat; kini memakai terminal yang sudah dibuka login shell.
    Uji TTY3 60 detik
    berhasil menyelesaikan preflight, membuka compositor dan Slint, lalu timer
@@ -192,7 +230,9 @@ modeset. Log belum membuktikan visual scanout.
    menerima protocol sync pada `wayland-1`, memulai Chrome Wayland dan Slint,
    serta log menunjukkan input keyboard/pointer diterima. Batas 120 detik
    selesai normal; launcher mengonfirmasi `DRM session ended` dan `Test
-   completed`, TTY7 aktif lagi, timer/proses/socket/profil sementara bersih.
+   completed`, TTY7 aktif lagi, timer/proses/socket/profil sementara bersih pada
+   versi launcher yang diuji saat itu. Launcher terbaru mempertahankan profil
+   Chrome khusus TTY3.
 5. [x] Uji input dasar pada shell native Wayland: log menangkap pointer motion,
    hit-test ke shell, klik kiri dengan `hit_test=true`, `focus=true`,
    `target_matched=true`, serta keyboard event saat surface memiliki fokus.
@@ -227,7 +267,11 @@ modeset. Log belum membuktikan visual scanout.
    sebelumnya pada source Flowork mengganti pemilihan file workflow audio/
    gambar dengan browser Slint internal, filter ekstensi, validasi pilihan,
    dan aksi pilih/batal tanpa `zenity`; hasil tersebut tidak memperbaiki
-   chooser Chrome/VS Code.
+   chooser Chrome/VS Code. Workflow 4K Render juga kini memakai picker Slint
+   internal: multi-select gambar, pilih audio, pilih folder output, lalu
+   renderer CLI membuat nama MP4 unik. Build/unit test lulus, tetapi render
+   runtime dan hasil file belum diuji. Migrasi picker ini tidak memperbaiki
+   chooser Chrome/VS Code atau backend portal third-party.
    Perubahan lokal terbaru menghilangkan `dbus-run-session` per-app agar app
    Wayland mewarisi user session bus host; ini menargetkan kegagalan mount FUSE
    portal dari bus privat, tetapi belum membuktikan portal atau OAuth pulih.
@@ -364,6 +408,9 @@ pengguna yang masih ada terdokumentasi.
 
 - Host masih menggunakan desktop legacy yang aktif pada TTY7; TTY3 hanya
   menyediakan login uji. Jangan restart host desktop atau VS Code/Copilot.
+- Status runtime yang diverifikasi ulang pukul 13:02: session kerja aktif ada di
+  TTY3; session TTY7 `online` tetapi `Active=no` dan Xorg masih hidup di sana.
+  Jangan menyebutnya fallback otomatis dan jangan menyentuh TTY7.
 - Nested OpenGL 1280x720 kini memverifikasi skala fit dan header terlihat.
   Header sebelumnya tertutup oleh MainWindow yang dimapping sesudahnya; compositor
   kini menjaga header di atas jendela yang baru dipetakan/difokuskan. Tombol
@@ -382,7 +429,15 @@ pengguna yang masih ada terdokumentasi.
   `cargo build` juga lulus pada salinan terisolasi dengan fitur
   `renderer-femtovg-wgpu` + `unstable-wgpu-30`. PATH shell masih memilih Rust
   1.75, jadi uji memakai executable stable dan override environment lokal.
-  Tidak ada fitur WGPU yang diaktifkan pada manifest produksi.
+  Renderer WGPU belum menjadi default; hanya jalur feature opt-in yang kini
+  tersedia.
+- Langkah migrasi pertama menambahkan feature build Slint WGPU opt-in pada
+  `core/engine/flowork-slint-preview/Cargo.toml`; renderer default tidak
+  berubah. `cargo check --locked` default dan `cargo check`/`cargo build
+  --locked` dengan `--features renderer-wgpu` lulus, dependency tree
+  mengonfirmasi `wgpu 30.0.2`, dan 61 tes default lulus. Belum ada runtime
+  atau DRM test. Log:
+  [hasil validasi step 1](../tty3-evidence/migration-step-01-wgpu-opt-in-20261215.log).
 - Bukti visual WGPU nested 1280x720 disimpan di
   nested-wgpu-poc-20261215-0758.png.
   Runtime tanpa capture bertahan >20 detik dan logout IPC bersih. Sebelum
@@ -421,14 +476,12 @@ pengguna yang masih ada terdokumentasi.
   didiagnosis. Shell eksekusi tidak memiliki TTY, TTY7 aktif dan TTY3 login
   berstatus online tetapi nonaktif. Launcher resmi menolak stdin non-TTY,
   sehingga pengujian DRM/TTY3 tidak dijalankan dari luar TTY3.
-- XWayland sekarang opt-in melalui `FLOWORK_ENABLE_XWAYLAND=1`; default
-  compositor tidak mencoba spawn XWayland. Tes source compositor lulus 19/19
-  pada konfigurasi default dan 21/21 dengan fitur DRM, termasuk validasi bahwa
-  hanya nilai persis `1` yang mengaktifkan compatibility; formatting dan
-  `git diff --check` juga lulus. Bukti:
-  log default /
-  log DRM-feature. Runtime X11
-  opt-in dan daftar aplikasi/owner yang diizinkan masih belum divalidasi.
+- XWayland kini membutuhkan dua opt-in: Cargo feature `xwayland-compat` saat
+  build dan `FLOWORK_ENABLE_XWAYLAND=1` saat runtime. Validasi terbaru:
+  default 16/16 tes, compatibility 19/19 tes, serta `cargo check` DRM dengan
+  dan tanpa compatibility berhasil. Graph default tidak mengaktifkan
+  `smithay/xwayland`, tetapi `x11rb` masih masuk lewat `winit` X11. Runtime
+  X11 opt-in dan daftar aplikasi/owner yang diizinkan belum divalidasi.
 - Launcher native-only mengunci GTK client ke Wayland dan tidak meneruskan
   `DISPLAY`; pasangan X11 hanya dibuka bila private XWayland display disediakan.
   Unit test memastikan kedua mode tersebut. Shell lulus 53/53 unit tests dan
@@ -477,6 +530,17 @@ pengguna yang masih ada terdokumentasi.
   (`drm-browser-20261215-110238-69623.log`) masih aktif saat inspeksi dan tidak
   menggunakan perubahan launcher yang baru; validasi runtime berikutnya masih
   terbuka. Jangan memulai DRM takeover lain tanpa izin eksplisit.
+- Audit ulang dependency graph working tree aktif pada 2026-12-15 menemukan
+  ketidaksesuaian dengan klaim QC lama: build compositor awalnya tetap memuat
+  `winit` lewat feature Smithay `backend_winit`, yang membawa `x11-dl` dan
+  `x11rb`; Slint Linux Wayland + WGPU memuat `arboard` → `x11rb`.
+  Winit sekarang dipisahkan ke feature `nested-winit`; validasi baru
+  mengonfirmasi graph DRM-only tanpa Winit/X11 dan tes DRM-only 18/18 lulus.
+  Update berikutnya menutup dependency X11 transitif pada graph Slint Wayland
+  melalui patch backend lokal; graph yang sudah diverifikasi kini bebas
+  `arboard`/`x11rb`/`x11-dl`. Jangan menyebut semua target bebas X11 karena
+  nested development, feature X11 eksplisit, dan XWayland compatibility tetap
+  tersedia di scope yang dibatasi; lihat inventory untuk status per-jalur.
 - Tombol kamera header Slint tidak lagi menjalankan utility screenshot GTK.
   Tombol meminta full-output PNG melalui Smithay IPC, mempublikasikan file di
   `~/Pictures/Screenshots`, dan menampilkan status berhasil/gagal. Tes IPC
@@ -487,6 +551,14 @@ pengguna yang masih ada terdokumentasi.
 
 ### Patch selesai pada iterasi terakhir (gate runtime tetap terbuka)
 
+- [x] Persistensikan data Chrome pada launcher TTY3: profil sementara di
+  `XDG_RUNTIME_DIR` diganti dengan profil user khusus
+  `~/.local/share/flowork/tty3-chrome-profile`; cleanup tidak menghapusnya dan
+  perintah Chrome meminta pemulihan sesi sebelumnya. Tiga tes regresi mencakup
+  lokasi, pelestarian data lama, dan argumen restore; total 4/4 tes launcher
+  serta `py_compile` lulus. Belum menjalankan Chrome/DRM untuk membuktikan
+  pemulihan tab saat runtime, dan jendela tetap akan tertutup saat compositor
+  logout/timeout. TTY7 tidak disentuh.
 - [x] Cleanup launcher browser: grup child dihentikan sebelum timeout meski
   launcher browser sudah keluar; regresi Python lulus. Tes TTY3 18.000 detik
   yang aktif tidak memakai launcher baru, jadi validasi runtime perubahan ini
@@ -561,7 +633,167 @@ pengguna yang masih ada terdokumentasi.
   Tes compositor default 19/19 dan DRM 21/21, formatting, build release DRM,
   serta `git diff --check` lulus.
 - [ ] Validasi paste teks Chrome Wayland → input chat dan copy/paste balik
-  masih terbuka karena compositor aktif memakai binary lama. Jangan restart
-  tes DRM berjalan; verifikasi end-to-end di sesi nested/DRM berikutnya yang
-  aman. XWayland `send_selection`, primary selection, dan DnD tetap belum
-  diimplementasikan.
+  masih terbuka. Jangan restart compositor atau tes DRM yang sedang berjalan;
+  verifikasi end-to-end hanya di sesi nested/TTY3 yang aman. XWayland
+  `send_selection`, primary selection, dan DnD tetap belum diimplementasikan.
+
+## Progres bertahap — 2026-12-15
+
+- Clipboard keluar dari shell kini hanya memakai `wl-copy`: pemilihan
+  `xclip`/`xsel` dan fallback X11 dihapus. Penyalinan snippet dan path
+  melaporkan kegagalan secara eksplisit; clipboard internal Copy/Cut File
+  Manager tetap terpisah. Tes regresi mencakup pengiriman teks dan perintah
+  yang hilang.
+- Verifikasi source: `cargo test --locked` pada
+  `flowork-slint-preview` lulus 61/61, `cargo build --locked` berhasil,
+  `cargo fmt --check` dan `git diff --check` bersih. Ini bukan uji compositor
+  atau uji clipboard lintas-aplikasi.
+- Tidak ada DRM takeover dan tidak ada perubahan sesi TTY7. Sesi alat ini
+  tidak terhubung ke login shell TTY3; prosedur launcher DRM juga mengaktifkan
+  kembali TTY7 saat pemulihan, sehingga tes itu tidak dijalankan di bawah
+  batas “jangan sentuh TTY7”. Validasi visual DRM dan clipboard runtime tetap
+  blocker; Gate 2 tidak berubah status.
+- Slint kini membangun backend Winit Wayland tanpa fitur backend X11; `x11-dl`
+  hilang dari graph, tetapi `x11rb` tetap transitif melalui `arboard`. Validasi
+  61 tes, build WGPU opt-in, formatting, dan diff check lulus. Proses DRM
+  bounded yang telah berjalan sejak 12:47 pada TTY3 masih aktif ketika dicek
+  13:27; proses/binary tidak disentuh. Log masih mencatat error Chromium terkait
+  Vulkan Wayland, sehingga stabilitas fungsi browser dan visual scanout belum
+  dinyatakan lulus. Bukti dependency dan build:
+  [migration-step-03-slint-wayland-backend-20261215.log](../tty3-evidence/migration-step-03-slint-wayland-backend-20261215.log).
+- Pengecekan ulang pada 13:33 menunjukkan tes bounded TTY3 masih berjalan
+  dengan compositor dan Slint release yang dimulai 12:47, tanpa `SessionLost`.
+  Log menerima input pointer, tetapi masih mencatat error Chromium Wayland
+  terkait Vulkan dan belum ada validasi visual independen. Jangan menghentikan
+  proses yang sedang berjalan; hasil ini bukan uji terhadap backend Slint
+  Wayland-only yang baru dibangun.
+- **Selesai — gate build XWayland compositor:** Smithay `xwayland` dikeluarkan
+  dari fitur dependency default; integrasi source, state, dan handler XWayland
+  sekarang hanya dibangun dengan feature `xwayland-compat`. Runtime tetap perlu
+  `FLOWORK_ENABLE_XWAYLAND=1`. Tes 16/16 default, 19/19 compatibility; DRM
+  check lulus pada kedua kombinasi. `x11-dl` dan `x11rb` masih transitif melalui
+  Smithay `backend_winit` → Winit X11, sedangkan Slint masih punya `x11rb` via
+  `arboard`; ini belum berarti dependency X11 bersih.
+  Tidak ada compositor/desktop yang dijalankan ulang dan TTY7 tidak disentuh.
+  Bukti: [migration-step-04-compositor-xwayland-build-gate-20261215.log](../tty3-evidence/migration-step-04-compositor-xwayland-build-gate-20261215.log).
+- **Selesai — pisahkan Winit/X11 dari build target DRM:** fitur `nested-winit`
+  menjaga backend nested tetap tersedia untuk development, sedangkan
+  `--no-default-features --features drm` membangun compositor DRM tanpa
+  `winit`, `x11rb`, atau `x11-dl`. Default tests 16/16, DRM-only tests 18/18,
+  DRM-only `cargo check`, formatting, dan diff check lulus tanpa warning.
+  Tidak ada compositor/runtime yang dijalankan ulang; TTY3 dan TTY7 tidak
+  disentuh. Ini hanya membuktikan graph compositor DRM; pada checkpoint
+  milestone ini Slint masih memiliki `x11rb` via `arboard` (sudah dihapus dari
+  graph Wayland oleh follow-up patch vendor), dan sesi/GTK legacy belum
+  dimigrasikan.
+  Bukti: [migration-step-05-compositor-drm-no-winit-20261215.log](../tty3-evidence/migration-step-05-compositor-drm-no-winit-20261215.log).
+- **Selesai — verifikasi batas XWayland compatibility:** kombinasi
+  `--no-default-features --features drm,xwayland-compat` lulus 21/21 tes dan
+  `cargo check`; dependency graph tidak memuat `winit` atau `x11-dl`, tetapi
+  memuat `x11rb` karena kompatibilitas XWayland yang dipilih eksplisit.
+  README compositor kini mencatat kombinasi build ini dan native-only DRM
+  command secara terpisah. Validasi build saja; XWayland tidak dijalankan dan
+  tidak ada runtime/TTY yang disentuh. Bukti:
+  [migration-step-06-drm-xwayland-compat-20261215.log](../tty3-evidence/migration-step-06-drm-xwayland-compat-20261215.log).
+- **Chromium Wayland/Vulkan masih blocker diagnosis:** launcher memang mengirim
+  `--ozone-platform=wayland` dan `--disable-vulkan`, tetapi log sesi aktif
+  tetap mencatat warning “not compatible with Vulkan”. Bukti belum menunjukkan
+  warning itu fatal atau flag diabaikan; tidak ditambahkan workaround spekulatif.
+  Sesi DRM TTY3 tetap berjalan dan tidak disentuh.
+- **QC screenshot TTY3 terbaru, 2026-12-15 12:47 WIB:** proses DRM PID 29073
+  menyimpan screenshot yang valid sebagai PNG 2560x1080 dan berisi UI Spatial,
+  tetapi teks antarmuka Slint tampak terbalik 180°. Log mencatat compositor
+  tidak mendapat DRM master; karena itu file capture belum membuktikan scanout
+  fisik. Tidak ditemukan `EGL_BAD_SURFACE` atau `EGL_BAD_ALLOC` pada log ini.
+  Jangan ubah transformasi secara spekulatif atau hentikan sesi aktif; pisahkan
+  masalah orientasi render dari jalur readback dan verifikasi scanout pada sesi
+  yang aman. Bukti: [drm-browser-20261215-124706-6941.log](../tty3-evidence/drm-browser-20261215-124706-6941.log)
+  dan `/home/mrflow/Pictures/Screenshots/flowork-screenshot-29073-1797313808263.png`.
+  QC source `flowork-slint-preview`: `cargo test --locked` 61/61 lulus,
+  `cargo fmt --check` lulus dengan stable Rust. Tes IPC PNG dan submit
+  attachment teruji terpisah; tombol chat → preview/lampiran → send belum
+  dibuktikan end-to-end.
+- **Pemeriksaan HUD:** `flowork-stage status` menghasilkan `Stage not running`,
+  dan tidak ada proses `stage_hud.py`; namun launcher `/usr/local/bin/flowork-stage`
+  serta HUD GTK3-nya masih terpasang dan trigger automation masih mewajibkan
+  Flowork Stage untuk browser terisolasi. Ini bukan HUD tema Spatial yang
+  dipensiunkan. `flowork-digital-clock-hud` juga inactive/disabled, dengan
+  entri autostart hidden/disabled. Jangan menghapus Stage GTK sebelum browser
+  automation punya pengganti dan acceptance test.
+- **Selesai — graph dependency Slint Wayland Linux tanpa X11:** pada backup
+  `6444e460`, feature Wayland `i-slint-backend-winit` masih mengaktifkan
+  `arboard` walau display handle Wayland memakai `smithay-clipboard`. Source
+  Slint 1.19.1 kini dipatch lokal pada vendor agar `arboard` hanya aktif saat
+  feature X11 dipilih; clipboard Wayland tidak berubah dan tidak ada fallback
+  X11 yang ditambahkan. `cargo tree --target x86_64-unknown-linux-gnu -e
+  normal,build` mengonfirmasi graph default tidak berisi `arboard`, `x11rb`,
+  atau `x11rb-protocol`. `cargo check --locked` default, dengan
+  `slint/backend-winit-x11`, dan dengan `renderer-wgpu` lulus; 60/60 tes selain
+  satu tes baseline lulus. Tes penuh gagal pada
+  `desktop_workflows_map_to_the_legacy_theme_tools` karena helper
+  `flowork-render-4k-studio` tidak ada dalam commit backup (yang tersedia hanya
+  `flowork-render-4k`); kegagalan ini tidak diubah atau disamarkan. Clipboard
+  antar-klien belum diuji runtime. Proses DRM TTY3 PID 29073 tetap berjalan dan
+  tidak disentuh. Perubahan dipush fast-forward hanya ke backup
+  `citralona801/flow-project`; remote SHA diverifikasi
+  `666d3cdeb1cc3320ce088b7a2fe5c5bf048f5829`. Bukti:
+  [migration-step-07-slint-wayland-no-x11rb-20261215.log](../tty3-evidence/migration-step-07-slint-wayland-no-x11rb-20261215.log).
+- **Selesai — koreksi asumsi tes workflow 4K tanpa fallback GTK:** tes step 07
+  mengasumsikan launcher `flowork-render-4k-studio` selalu ada, padahal file itu
+  tidak termasuk backup step 07. Tes kini memverifikasi pemakaian binary/source
+  bila tersedia dan memastikan error eksplisit bila tidak ada; implementasi
+  runtime tidak diubah dan UI GTK belum dianggap termigrasi. QC stabil:
+  `cargo test --locked` 62/62, `cargo fmt --check`, dan `git diff --check`
+  lulus. Migrasi workflow 4K tetap blocker terbuka hingga UI native dapat
+  memilih banyak gambar, audio, dan lokasi output. Bukti:
+  [migration-step-08-slint-4k-workflow-gate-20261215.log](../tty3-evidence/migration-step-08-slint-4k-workflow-gate-20261215.log).
+  Commit `7b4b63fe7ac04784dfcea31345c5c7a3f742d59a` kini termasuk rangkaian
+  fast-forward yang terverifikasi pada backup `citralona801/flow-project`.
+- **Selesai — port workflow 4K ke picker Slint native:** menu workflow 4K
+  menjalankan tiga tahap tanpa wrapper Zenity/GTK: multi-select input gambar,
+  pemilihan satu file audio, lalu pemilihan folder output; renderer Python
+  dipanggil langsung dengan daftar gambar/audio/output MP4 unik. Pilihan media
+  divalidasi sebelum renderer dijalankan, dan status/error dikirim ke UI Slint.
+  Renderer diuji end-to-end dengan dua gambar + audio sintetis menggunakan
+  opsi default workflow; MP4 valid 3840x2160 dengan audio. Uji awal menemukan
+  bug `asplit` tak terpakai ketika visualizer `none`, lalu diperbaiki pada
+  graph; progress percentage juga kini ter-clamp agar tidak negatif. Tiga tes
+  Python regresi, 64/64 tes Rust, WGPU `cargo check`, format, dan diff check
+  lulus. Interaksi klik UI picker belum diuji; verifikasi itu masih terbuka.
+  TTY3 compositor aktif tidak direstart.
+- **Selesai — hapus dependency X11 dari backend Slint Wayland:** vendored
+  `i-slint-backend-winit` 1.19.1 mempertahankan clipboard `smithay-clipboard`
+  sebagai jalur Wayland dan membatasi `arboard` ke feature X11 eksplisit.
+  Graph Linux Wayland + WGPU tidak memuat `arboard`, `x11rb`, atau `x11-dl`;
+  feature X11 compatibility eksplisit tetap lolos `cargo check`. Slint tests
+  61/61, WGPU check, format, dan diff check lulus. Clipboard runtime lintas
+  aplikasi masih harus diuji; tidak ada runtime/TTY yang disentuh.
+- **Selesai — batas build DRM compositor diperjelas:** Smithay Winit hanya
+  tersedia melalui feature `nested-winit`; build target DRM memakai
+  `--no-default-features --features drm`, sementara XWayland tetap opt-in.
+  Validasi kini lengkap: default 16/16, DRM-only 18/18, dan default/nested
+  dengan `drm,xwayland-compat` 21/21; formatting juga lulus. Tidak menjalankan
+  compositor atau mengganti binary runtime.
+  Bukti: [migration-step-09-native-4k-slint-20261215.log](../tty3-evidence/migration-step-09-native-4k-slint-20261215.log).
+  Commit `b71a6946b320ed3b4a81e4748b1e3a06063f9793` dan perbaikan berikutnya
+  `39974f2ae16691642927afd457f905eda2d72ac5` serta `d73f5859b7686ba31f616f7450086aa583e02bbd`
+  telah dipush fast-forward ke backup; SHA remote diverifikasi cocok.
+  Binary release WGPU dari commit tersebut juga telah disiapkan secara atomik
+  pada target shell launcher tes TTY3. SHA binary:
+  `7d7f6ea6227a16bcacb7027bf301e7caa5f8d6e3db102a30ebb8e5d17377d4e5`;
+  binary lama disimpan sebagai `flowork-slint-preview.pre-step09` untuk rollback.
+  Proses aktif tetap memakai executable lama; interaksi UI belum diuji dan
+  menunggu restart/tes baru oleh pengguna.
+- **Selesai — QC render 4K menemukan dan memperbaiki bug filtergraph:** render
+  sintetis pertama (`visualizer=none`) mereproduksi FFmpeg `asplit has an
+  unconnected output`. Renderer kini hanya membagi audio ketika visualizer
+  memerlukan stream kedua. Progress juga diklem di 0–99.9% sebelum final 100%
+  agar timestamp awal negatif tidak menghasilkan progress negatif. 3 tes
+  Python regresi lulus. Render ulang dua gambar + WAV memakai konfigurasi
+  default workflow selesai lewat `h264_nvenc`; `ffprobe` membuktikan stream
+  video 3840x2160 dan audio, durasi 0.32 detik. File fixture/output sementara
+  dibersihkan. Interaksi picker langsung di UI Slint masih perlu diuji di
+  sesi nested Wayland. Commit renderer
+  `d73f5859b7686ba31f616f7450086aa583e02bbd` sudah dipush dan SHA remote
+  diverifikasi.
+  Bukti: [migration-step-09-native-4k-slint-20261215.log](../tty3-evidence/migration-step-09-native-4k-slint-20261215.log).

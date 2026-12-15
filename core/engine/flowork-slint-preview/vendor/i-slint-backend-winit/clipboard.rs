@@ -155,7 +155,7 @@ pub fn create_clipboard(
             }
             #[cfg(feature = "x11")]
             {
-                // arboard's X11 clipboard.
+                // arboard is only available when X11 compatibility is explicitly enabled.
                 let make = |kind| -> Box<dyn ClipboardProvider> {
                     arboard::Clipboard::new().map_or(
                         Box::new(SilentClipboardContext) as Box<dyn ClipboardProvider>,
@@ -169,7 +169,10 @@ pub fn create_clipboard(
             }
             #[cfg(not(feature = "x11"))]
             {
-                (Box::new(SilentClipboardContext), Box::new(SilentClipboardContext))
+                (
+                    Box::new(SilentClipboardContext),
+                    Box::new(SilentClipboardContext),
+                )
             }
         }
         target_os = "ios" => {

@@ -1,15 +1,15 @@
 {
   "format_version": "1.1",
-  "generated_at": "2026-12-15T08:41:01Z",
+  "generated_at": "2026-12-15T08:58:32Z",
   "version": "1.0.0",
-  "manifest_id": "a7d0fe744e616c9280dfd85b0f6e10e1b51ceba4e85680ccb69b0cdbd46c5837",
-  "commit": "d73f5859b7686ba31f616f7450086aa583e02bbd",
+  "manifest_id": "773d116f64669ef4e5aead87856b95339553b51c36c38d76b9491e74931f2196",
+  "commit": "d83ce52af92e58fb3ca80d91a1e2b8441452c1c1",
   "branch": "main",
   "repository": "https://github.com/flowork-os/AI-Operating-System-AI-OS-.git",
   "raw_base_url": "https://raw.githubusercontent.com/flowork-os/AI-Operating-System-AI-OS-/main",
-  "total_files": 24176,
+  "total_files": 24178,
   "total_symlinks": 184,
-  "total_bytes": 1054109577,
+  "total_bytes": 1054236900,
   "files": {
     "core/README.md": {
       "sha256": "c7121ba539987cbc0bf2280050d53059dafa76c55bf378bfde576ad22db75e8c",
@@ -134286,8 +134286,8 @@
       "target": "/opt/floworkos/apps/flowork-authenticator/assets/flowork-authenticator.svg"
     },
     "core/engine/flowork-slint-preview/README.md": {
-      "sha256": "016bcf3ee72b52fb952e31fa0b5eafb13b29b208f7af4d4a054108dcf4ceffcd",
-      "size": 7605,
+      "sha256": "2fb1e0ee4434df403aa051966cde516d3b9a388a1a3e10470677c0782964fe6b",
+      "size": 7726,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-slint-preview/README.md"
     },
@@ -134484,14 +134484,14 @@
       "target": "/opt/floworkos/engine/flowork-slint-preview/ui/agent_dock.slint"
     },
     "core/engine/flowork-slint-preview/ui/file_browser.slint": {
-      "sha256": "fc706831a17032575600dbca9c5b577be073c4f797889fe2522eab57b4bc26a0",
-      "size": 104408,
+      "sha256": "ad4304f0d29678a8fbc584f09ec3790612ddff34fc87710d2a17120c40ab6a80",
+      "size": 103855,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-slint-preview/ui/file_browser.slint"
     },
     "core/engine/flowork-slint-preview/ui/app.slint": {
-      "sha256": "52600cb9d56ca976785f90760fd345113f8cc8ca93ec403dedacfb17df5361d1",
-      "size": 48376,
+      "sha256": "fa12696fc53d1cca6e4060fbe3da50ab2d1670b6352c985a24f6799c359acc18",
+      "size": 45473,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-slint-preview/ui/app.slint"
     },
@@ -134544,8 +134544,8 @@
       "target": "/opt/floworkos/engine/flowork-slint-preview/ui/components/spatial-scene.slint"
     },
     "core/engine/flowork-slint-preview/ui/components/top-bar.slint": {
-      "sha256": "7934322445b50367dcb2ad364fee30a7e4ea148b4211439c2f965d6aaf356fb9",
-      "size": 22446,
+      "sha256": "ad5953c2c7068862dfe0f20cbd9dafd3c42e122b4d09770322d2c7aa56b64129",
+      "size": 23461,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-slint-preview/ui/components/top-bar.slint"
     },
@@ -134556,8 +134556,8 @@
       "target": "/opt/floworkos/engine/flowork-slint-preview/ui/components/presentation-popup.slint"
     },
     "core/engine/flowork-slint-preview/ui/components/menu-tree.slint": {
-      "sha256": "6c2fdd1acc57d7844fc1b7cda77580b220d2f7c86f46405ce3e4be6018731ee7",
-      "size": 13160,
+      "sha256": "6e599742ce5c73ebf46a7c23569ab5dee5f7e7a1b003b08f09a6c89ad2acadcc",
+      "size": 13110,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-slint-preview/ui/components/menu-tree.slint"
     },
@@ -134621,9 +134621,15 @@
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-slint-preview/vendor/i-slint-backend-winit/xdg_desktop_settings.rs"
     },
+    "core/engine/flowork-slint-preview/vendor/i-slint-backend-winit/Cargo.lock": {
+      "sha256": "1545cf540fc33c9a6acc02d8f2b4d0e76df132994563bf505acd0e7d3168cf35",
+      "size": 140061,
+      "mode": "644",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/vendor/i-slint-backend-winit/Cargo.lock"
+    },
     "core/engine/flowork-slint-preview/vendor/i-slint-backend-winit/clipboard.rs": {
-      "sha256": "c4d7c7135ed2667e5c465699a6e949a36aa8e438b4c994ee9efe3f219b5bb2ab",
-      "size": 6861,
+      "sha256": "585d7d604353cb8cdf6b88f6dd8b558032d8f457cfb91514adf12e8e43b3f0dc",
+      "size": 6967,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-slint-preview/vendor/i-slint-backend-winit/clipboard.rs"
     },
@@ -134656,6 +134662,12 @@
       "size": 2029,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-slint-preview/vendor/i-slint-backend-winit/macos.rs"
+    },
+    "core/engine/flowork-slint-preview/vendor/i-slint-backend-winit/.cargo-ok": {
+      "sha256": "afbf9d0f3560b0fd7795e81c42a0a79ee6b6fc67e064f77826aee642cad28d91",
+      "size": 7,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/vendor/i-slint-backend-winit/.cargo-ok"
     },
     "core/engine/flowork-slint-preview/vendor/i-slint-backend-winit/winit_compat.rs": {
       "sha256": "40af01b306eabdc5570f819be21b4dbeed6d872e79089aa38f1fe6c232d1c037",
@@ -134838,8 +134850,8 @@
       "target": "/opt/floworkos/engine/flowork-slint-preview/src/context_menu.rs"
     },
     "core/engine/flowork-slint-preview/src/main.rs": {
-      "sha256": "4ef7c71fdc01d1f7fc7842db9af476904ea950c7e0435b261a046bae5693d285",
-      "size": 154495,
+      "sha256": "0a6db0f47cf82e40b247ccfa752ba3c2c8b3d3e30d08cef7fee1062e4cfa25e0",
+      "size": 144606,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-slint-preview/src/main.rs"
     },
@@ -137310,8 +137322,8 @@
       "target": "/opt/floworkos/engine/flowork-compositor/sddm-autologin.conf"
     },
     "core/engine/flowork-compositor/README.md": {
-      "sha256": "ddbc60d3b2464c85eff93a59b374f33c5eea94cc0c689f6fcc490b3d6bd53bb3",
-      "size": 19913,
+      "sha256": "02b78951800d20947c960f713f9028fd10b21e8d899acf7353bf03914cf10e76",
+      "size": 19321,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-compositor/README.md"
     },

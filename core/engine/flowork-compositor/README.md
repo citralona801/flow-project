@@ -14,15 +14,11 @@ buffer age. On NVIDIA nested Wayland, `eglQuerySurface(EGL_BUFFER_AGE_EXT)`
 intermittently returned `EGL_BAD_SURFACE`; using age `0` avoids that query and
 keeps rendering correct at the cost of repainting the full output each frame.
 
-The `nested-winit` Cargo feature is enabled by default for development and
-continues to provide the nested test backend. Production DRM builds should
-disable default features: this excludes Winit and its X11-related dependencies
-from the compositor's dependency graph while keeping Smithay's DRM/EGL/GLES
-renderer enabled.
-
 ## Optional DRM preflight
 
-The compositor still defaults to the Winit nested backend. An opt-in,
+The default development build enables the `nested-winit` feature. DRM and
+preflight builds should use `--no-default-features` so Winit and its X11
+dependencies are not included. An opt-in,
 non-modesetting preflight binary can verify that the active dedicated virtual
 terminal has a libseat session and can open the seat's DRM card device nodes:
 
@@ -62,20 +58,10 @@ confirmation, and arms a recovery timer for TTY7 before starting the compositor.
 Do not invoke the DRM compositor directly on a live display: direct invocation
 does not arm a recovery timer.
 
-Build the DRM compositor without the nested Winit/X11 dependency path:
-
-```sh
-cargo build --release --no-default-features --features drm \
-  --bin flowork-compositor
-```
-
-Build the companion preflight binary with:
-
-```sh
-cargo build --release --no-default-features --features drm-probe \
-  --bin flowork-drm-probe
-```
-
+Build both binaries beforehand with
+`cargo build --release --no-default-features --features drm --bin flowork-compositor`
+and
+`cargo build --release --no-default-features --features drm-probe --bin flowork-drm-probe`.
 Do not launch either from `tty1`, a terminal emulator, or a systemd unit. Both
 programs reject other contexts; the probe only opens and closes DRM devices
 through libseat and never modesets. After preflight succeeds, compositor startup
@@ -110,11 +96,6 @@ checks for the executable before startup and records its absence at info level.
 If the executable is present but spawning it fails, that remains a warning and
 must be diagnosed. Do not use this compatibility switch as a fallback for
 Flowork's own shell or panel.
-
-For a bounded DRM build that explicitly needs XWayland compatibility, use
-`--no-default-features --features drm,xwayland-compat`. This retains the
-compatibility-only `x11rb` dependency but does not compile the nested Winit
-backend. Keep this feature off for the native-only DRM build.
 
 Shutdown diagnosis update (2026-12-15): Smithay's `LibSeatSession` holds a weak
 reference to the libseat owner, which is retained by its session notifier. The

@@ -179,8 +179,8 @@ component MenuNodeLayer inherits Rectangle {
         }
 
         btn-ta := TouchArea {
-            x: root.hit-x * root.s;
-            y: (root.hit-y - root.clip-top) * root.s;
+            x: 0px;
+            y: 0px;
             width: root.hit-w * root.s;
             height: root.hit-h * root.s;
             enabled: root.menu-open;

@@ -41,8 +41,9 @@ atas/bawah di sisi riwayat menggulir percakapan panjang. Jalur screenshot ini ak
 saat shell berjalan di dalam compositor Smithay Flowork; tidak ada fallback GTK/X11.
 Tombol kamera di header juga memakai IPC screenshot Smithay yang sama dan
 menyimpan tangkapan seluruh output di `~/Pictures/Screenshots`, dengan status
-berhasil/gagal pada launcher. Pemilihan area dan clipboard belum dipindahkan ke
-UI Slint, sehingga utility screenshot GTK lama tidak lagi dipanggil dari shell.
+berhasil/gagal langsung di header; capture berjalan asynchronous agar UI tidak
+terkunci saat menunggu compositor. Pemilihan area dan clipboard belum dipindahkan
+ke UI Slint, sehingga utility screenshot GTK lama tidak lagi dipanggil dari shell.
 Window tracker dan status input menu header juga memakai IPC privat Smithay saja;
 operasi window melaporkan error bila socket compositor tidak tersedia, tanpa
 fallback `wmctrl`/`xprop`.
@@ -82,10 +83,10 @@ UI/menu custom.
 
 Tema spatial Slint memakai layer gambar terpisah di `assets/spatial-theme/`.
 `ui/components/spatial-scene.slint` dan `ui/components/menu-tree.slint`
-menambahkan cahaya hover serta animasi buka/tutup menu; tombol workflow hanya
-untuk visual dan tidak terhubung ke aksi backend. Saat menu ditutup, hanya
-tombol hub yang tetap terlihat. SearchBar tema menerima input
-dan menampilkan hasil dari launcher aplikasi yang sudah ada. Chat memakai CLI
+menambahkan cahaya hover serta animasi buka/tutup menu; delapan item workflow
+memakai hitbox klik yang disejajarkan dengan tombolnya dan memanggil handler
+workflow. Saat menu ditutup, hanya tombol hub yang tetap terlihat. SearchBar tema
+menerima input dan menampilkan hasil dari launcher aplikasi yang sudah ada. Chat memakai CLI
 Mr. Flow yang terpasang, sedangkan File Manager tetap tersedia di source. Tema
 ini tidak memerlukan GTK maupun webview.
 Permukaan translucent tetap punya warna dasar agar tetap terbaca tanpa blur

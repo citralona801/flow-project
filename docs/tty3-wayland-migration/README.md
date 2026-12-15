@@ -1,6 +1,21 @@
 # Uji Smithay di TTY3
 
-## RULE EMAS
+## RULE EMAS — migrasi dari X11 dan GTK
+
+Flowork sedang bermigrasi dari X11 dan GTK menuju compositor Smithay serta UI
+Slint dengan rendering wgpu. Ini keputusan arsitektur yang tegas, bukan opsi
+yang dibatalkan setiap kali ada kendala.
+
+- Jangan mengembalikan, mengaktifkan kembali, atau memperbaiki X11/GTK sebagai
+  solusi untuk error atau fitur yang belum berjalan. Cari akar masalah dan
+  perbaiki atau implementasikan jalurnya pada Smithay/Slint/wgpu.
+- Migrasikan secara bertahap: audit dependensi dan dampaknya, siapkan serta uji
+  pengganti, lalu hapus komponen X11/GTK setelah tidak lagi diperlukan.
+- Komponen lama hanya boleh dipertahankan sementara dalam lingkup migrasi yang
+  jelas, dengan penggantinya dan langkah penghapusannya tercatat. Fallback lama
+  bukan hasil akhir atau alasan untuk menghentikan migrasi.
+- Jaga pemulihan sistem dan data pengguna, tetapi jangan menjadikan pemulihan
+  X11/GTK sebagai respons default atau diam-diam menggeser target arsitektur.
 
 **HARAM MENINGGALKAN WARNING DAN ERROR. UJI STEP BY STEP.**
 
@@ -8,7 +23,8 @@ Jangan lanjut ke langkah berikutnya selama warning atau error aktif dari langkah
 sekarang belum dijelaskan dan diselesaikan. Jangan anggap workaround atau proses
 yang sekadar hidup sebagai bukti berhasil. Perbaiki pada jalur Smithay/Slint/wgpu,
 ulangi tes yang relevan, dan catat bukti. Jika belum dapat diverifikasi, tandai
-sebagai blocker terbuka.
+sebagai blocker terbuka. Catatan error atau komponen lama di bawah merupakan
+bukti kondisi transisi, bukan izin untuk menjadikan X11/GTK sebagai solusi.
 
 ## Catatan migrasi
 
@@ -33,13 +49,16 @@ cd /home/mrflow/Downloads/DESKTOP-AGENT/core/engine/flowork-compositor
 RUSTUP_HOME=/home/mrflow/.rustup CARGO_HOME=/home/mrflow/.cargo \
 RUSTC=/home/mrflow/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc \
 /home/mrflow/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo \
-build --locked --release --features drm --bin flowork-compositor
+build --locked --release --no-default-features --features drm --bin flowork-compositor
 RUSTUP_HOME=/home/mrflow/.rustup CARGO_HOME=/home/mrflow/.cargo \
 RUSTC=/home/mrflow/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc \
 /home/mrflow/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo \
-build --locked --release --features drm-probe --bin flowork-drm-probe
+build --locked --release --no-default-features --features drm-probe --bin flowork-drm-probe
 ```
 
+Build tersebut mengecualikan backend nested Winit/X11 dari binary DRM dan probe.
+Untuk pengembangan nested, build terpisah dengan
+`--features nested-winit` (fitur ini aktif secara default pada build development).
 Jalankan build dari sesi pengembangan, bukan saat sedang dalam tes DRM.
 
 Script meminta durasi dalam detik (default 60; rentang 60–18.000, yaitu
@@ -59,9 +78,15 @@ Sebelum meminta konfirmasi atau melakukan preflight, launcher memeriksa lewat
 berhenti aman dan memberi instruksi build; tidak akan memasang timer atau
 mencoba mengambil alih display. Setelah preflight DRM non-modeset lolos dan
 kamu mengetik `TEST`, script menjalankan compositor Smithay, shell Slint, dan
-Google Chrome pada Wayland privat. Chrome memakai profil sementara terpisah
-agar tidak mengganggu browser yang mungkin sedang terbuka di desktop TTY7.
-Sebelum Chrome dijalankan,
+Google Chrome pada Wayland privat. Chrome memakai profil TTY3 khusus yang
+persisten di `~/.local/share/flowork/tty3-chrome-profile`, terpisah dari profil
+browser desktop TTY7. Launcher tidak menghapus profil itu saat cleanup dan
+meminta Chrome memulihkan sesi sebelumnya. Bookmark, riwayat, cookies, dan data
+profil bertahan antar-sesi; pemulihan tab bergantung pada data sesi Chrome yang
+sempat tersimpan, jadi perubahan terakhir mungkin hilang jika proses dihentikan
+paksa. Jendela tetap ditutup ketika compositor logout atau timeout. Simpan
+salinan direktori profil secara berkala jika data browser penting. Sebelum
+Chrome dijalankan,
 launcher menunggu balasan `wl_display.sync` dari socket Wayland (bukan hanya
 file socket dibuat) dan memberi Chrome waktu untuk gagal secara eksplisit bila
 startup tidak berhasil. Vulkan Chrome dinonaktifkan karena backend Wayland
@@ -69,6 +94,11 @@ Chrome pada GPU ini melaporkan ketidakcocokan Vulkan. Chrome dipaksa memakai
 Ozone Wayland; launcher tidak mengatur backend GDK atau menambah workaround
 GTK/portal. Target migrasi Flowork tetap compositor dan shell native Wayland,
 bukan ketergantungan desktop GTK.
+
+Riwayat chat Copilot adalah data terpisah dari profil Chrome dan tidak dapat
+dipulihkan oleh launcher. Untuk menyambung pekerjaan setelah logout, lihat
+[HANDOFF_AGEN_BERIKUTNYA.md](./HANDOFF_AGEN_BERIKUTNYA.md), yang mencatat konteks,
+keadaan TTY, dan batasan agar sesi berikutnya tidak menyentuh TTY7.
 
 ## Status uji terbaru
 
@@ -92,7 +122,8 @@ Socket `wayland-1` lolos `wl_display.sync`, Chrome Wayland dan Slint shell
 berjalan, Chrome tetap aktif selama uji, dan compositor menerima input
 keyboard/pointer. Batas 120 detik selesai normal (`DRM session ended`, `Test
 completed`), TTY7 kembali aktif, serta proses, socket dan profil sementara
-dibersihkan. Bukti ada di
+dibersihkan pada versi launcher saat itu; launcher sekarang mempertahankan
+profil khusus TTY3. Bukti ada di
 transcript launcher dan
 log compositor/browser.
 
@@ -157,8 +188,10 @@ Jangan jalankan binary compositor dengan `sudo`, dari terminal emulator, atau
 dari TTY lain. Script menolak kondisi itu. Sesudah konfirmasi, timer systemd
 cadangan mengaktifkan kembali sesi TTY7 pada durasi tes + 25 detik. Saat selesai
 atau `Ctrl+C`, proses tes dihentikan, profil Chrome sementara dibersihkan, dan
-TTY7 diaktifkan kembali. Desktop host dan sesi VS Code tidak dihentikan.
-Pemulihan `loginctl` sudah diuji terpisah dari TTY3 ke TTY7.
+TTY7 diaktifkan kembali. (Perilaku profil sementara ini adalah catatan historis;
+launcher saat ini mempertahankan profil khusus TTY3.) Desktop host dan sesi
+VS Code tidak dihentikan. Pemulihan `loginctl` sudah diuji terpisah dari TTY3
+ke TTY7.
 
 Jika sebelumnya muncul pesan device TTY3 tidak bisa diakses, itu berasal dari
 pengecekan permission `/dev/tty3` yang terlalu ketat. Versi launcher sekarang

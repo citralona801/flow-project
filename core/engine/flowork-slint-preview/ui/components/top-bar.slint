@@ -75,6 +75,8 @@ export component TopBar inherits Rectangle {
     in property <string> volume-label: "Volume unavailable";
     in property <bool> volume-is-placeholder: true;
     in property <string> volume-control-error: "";
+    in property <string> screenshot-status: "";
+    in property <bool> screenshot-status-is-error: false;
     in-out property <bool> power-menu-open: false;
     in-out property <bool> connection-menu-open: false;
     in-out property <bool> volume-menu-open: false;
@@ -569,6 +571,7 @@ export component TopBar inherits Rectangle {
                     root.connection-menu-open = !root.connection-menu-open;
                 }
             }
+
         }
 
         Rectangle {
@@ -620,6 +623,29 @@ export component TopBar inherits Rectangle {
                     root.power-menu-open = false;
                     root.connection-menu-open = false;
                     root.volume-menu-open = !root.volume-menu-open;
+                }
+            }
+
+            if root.screenshot-status != "" : Rectangle {
+                x: root.width - 360px * root.s;
+                y: 58px * root.s;
+                width: 334px * root.s;
+                height: 34px * root.s;
+                border-radius: 7px * root.s;
+                background: #0b1724f5;
+                border-width: 1px;
+                border-color: root.screenshot-status-is-error ? #fb7185aa : #67e8f977;
+                clip: true;
+
+                Text {
+                    x: 10px * root.s;
+                    width: parent.width - 20px * root.s;
+                    height: parent.height;
+                    text: root.screenshot-status;
+                    color: root.screenshot-status-is-error ? #fda4af : #bbf7d0;
+                    font-size: 11px * root.s;
+                    vertical-alignment: center;
+                    overflow: elide;
                 }
             }
         }
