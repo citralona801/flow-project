@@ -33,8 +33,9 @@ preflight; it does not enable the compositor's DRM backend.
 
 The Winit backend remains the default. The DRM runner is opt-in and requires
 the `drm` feature. Its bounded test mode requires active `tty3` and an explicit
-timeout. It selects one GPU and one connected output, initializes GBM/EGL
-rendering, and uses libinput and libseat pause/activate events:
+timeout from 1 to 900 seconds. It selects one GPU and one connected output,
+initializes GBM/EGL rendering, and uses libinput and libseat pause/activate
+events:
 
 ```sh
 target/release/flowork-compositor --backend drm --timeout-seconds 60
@@ -81,12 +82,14 @@ Startup still warns that it could not become DRM master. XWayland is unavailable
 in this environment; a GTK/Code app launch produced GDK/portal errors and is not
 validated by this native Slint input test.
 
-The host does not have the optional `Xwayland` executable installed. The
-compositor now checks for that executable before attempting startup and records
-its absence at info level because native Wayland-only operation is expected for
-this target. If the executable is present but spawning it fails, that remains a
-warning and must be diagnosed; this change does not hide a configured
-XWayland failure.
+Native Wayland is the default. To opt in to the temporary XWayland compatibility
+layer for an inventoried legacy application, set
+`FLOWORK_ENABLE_XWAYLAND=1` in the compositor environment. Without that exact
+value, the compositor does not attempt to spawn XWayland. When opted in, it
+checks for the executable before startup and records its absence at info level.
+If the executable is present but spawning it fails, that remains a warning and
+must be diagnosed. Do not use this compatibility switch as a fallback for
+Flowork's own shell or panel.
 
 Shutdown diagnosis update (2026-12-15): Smithay's `LibSeatSession` holds a weak
 reference to the libseat owner, which is retained by its session notifier. The

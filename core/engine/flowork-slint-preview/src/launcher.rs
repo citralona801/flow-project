@@ -130,7 +130,14 @@ fn application_command(
         command
             .env("WAYLAND_DISPLAY", socket_name)
             .env_remove("DISPLAY")
-            .env("GDK_BACKEND", "wayland,x11")
+            .env(
+                "GDK_BACKEND",
+                if nested_x11_display.is_some() {
+                    "wayland,x11"
+                } else {
+                    "wayland"
+                },
+            )
             .env_remove("QT_QPA_PLATFORM")
             .env_remove("SDL_VIDEODRIVER")
             .env("ELECTRON_OZONE_PLATFORM_HINT", "auto");
@@ -562,6 +569,29 @@ mod tests {
                 .iter()
                 .any(|(name, value)| *name == key && value.is_none()));
         }
+    }
+
+    #[test]
+    fn native_wayland_launch_does_not_enable_x11_gtk_fallback() {
+        let app = AppItem {
+            id: "test".into(),
+            name: "Test App".into(),
+            category: "Tools".into(),
+            description: String::new(),
+            program: "test-app".into(),
+            args: Vec::new(),
+            is_internal_file_browser: false,
+        };
+
+        let command = application_command(&app, Some("wayland-flowork"), None, None);
+        let envs = command.get_envs().collect::<Vec<_>>();
+
+        assert!(envs.iter().any(|(key, value)| {
+            *key == "GDK_BACKEND" && *value == Some(std::ffi::OsStr::new("wayland"))
+        }));
+        assert!(envs
+            .iter()
+            .any(|(key, value)| *key == "DISPLAY" && value.is_none()));
     }
 
     #[test]

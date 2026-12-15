@@ -1580,6 +1580,9 @@ impl FloworkState {
                 self.last_pointer_motion_time = time;
                 let under = self.surface_under(location);
                 let hit_surface = under.as_ref().map(|(_, s, _)| s.clone());
+                let hit_popup = under.as_ref().is_some_and(|(_, surface, _)| {
+                    self.popup_manager.find_popup(surface).is_some()
+                });
                 let pointer = self.pointer.clone();
                 let current_focus = pointer.current_focus();
                 let focus_matches = match (&hit_surface, &current_focus) {
@@ -1604,12 +1607,13 @@ impl FloworkState {
                     pointer.frame(self);
                 }
                 info!(
-                    "Pointer button: code={}, state={:?}, loc=({:.1}, {:.1}), hit_test={}, focus={}, target_matched={}",
+                    "Pointer button: code={}, state={:?}, loc=({:.1}, {:.1}), hit_test={}, hit_popup={}, focus={}, target_matched={}",
                     event.button_code(),
                     event.state(),
                     location.x,
                     location.y,
                     hit_surface.is_some(),
+                    hit_popup,
                     pointer.current_focus().is_some(),
                     focus_matches
                 );
@@ -1914,6 +1918,14 @@ impl XdgShellHandler for FloworkState {
                 warn!("Could not constrain xdg_popup to its output; using the requested geometry.");
                 positioner.get_geometry()
             });
+        info!(
+            "Configuring xdg_popup at ({}, {}) with size {}x{}; has_parent={}",
+            geometry.loc.x,
+            geometry.loc.y,
+            geometry.size.w,
+            geometry.size.h,
+            surface.get_parent_surface().is_some()
+        );
         surface.with_pending_state(|state| state.geometry = geometry);
         if let Err(error) = surface.send_configure() {
             warn!("Could not configure xdg_popup: {error}");
@@ -2137,6 +2149,7 @@ impl XdgShellHandler for FloworkState {
                 }
             };
 
+        info!("Accepted xdg_popup grab from a validated input serial.");
         let keyboard = self
             .seat
             .get_keyboard()
@@ -2515,6 +2528,11 @@ fn start_xwayland_if_available(
     display_handle: &DisplayHandle,
     loop_handle: &LoopHandle<'static, FloworkState>,
 ) -> bool {
+    if !xwayland_compatibility_enabled() {
+        info!("XWayland compatibility is disabled; set FLOWORK_ENABLE_XWAYLAND=1 to enable it.");
+        return false;
+    }
+
     if !xwayland_executable_available() {
         info!("XWayland executable not installed; starting native Wayland clients only.");
         return false;
@@ -2527,6 +2545,14 @@ fn start_xwayland_if_available(
             false
         }
     }
+}
+
+fn xwayland_compatibility_enabled() -> bool {
+    xwayland_compatibility_enabled_in(std::env::var_os("FLOWORK_ENABLE_XWAYLAND").as_deref())
+}
+
+fn xwayland_compatibility_enabled_in(value: Option<&std::ffi::OsStr>) -> bool {
+    value == Some(std::ffi::OsStr::new("1"))
 }
 
 fn xwayland_executable_available() -> bool {
@@ -3026,6 +3052,8 @@ enum RunMode {
     Help,
 }
 
+const MAX_DRM_TIMEOUT_SECONDS: u64 = 900;
+
 fn parse_run_mode(args: &[String]) -> Result<RunMode, Box<dyn Error>> {
     let mut backend = None;
     let mut timeout_secs = None;
@@ -3040,8 +3068,11 @@ fn parse_run_mode(args: &[String]) -> Result<RunMode, Box<dyn Error>> {
             }
             "--timeout-seconds" if timeout_secs.is_none() && index + 1 < args.len() => {
                 let seconds: u64 = args[index + 1].parse()?;
-                if !(1..=60).contains(&seconds) {
-                    return Err("DRM timeout must be between 1 and 60 seconds.".into());
+                if !(1..=MAX_DRM_TIMEOUT_SECONDS).contains(&seconds) {
+                    return Err(format!(
+                        "DRM timeout must be between 1 and {MAX_DRM_TIMEOUT_SECONDS} seconds."
+                    )
+                    .into());
                 }
                 timeout_secs = Some(seconds);
                 index += 2;
@@ -3070,7 +3101,10 @@ fn parse_run_mode(args: &[String]) -> Result<RunMode, Box<dyn Error>> {
             Err("--session and --timeout-seconds cannot be used together.".into())
         }
         ("drm", None, false) => {
-            Err("The DRM backend requires either --timeout-seconds (1-60) or --session.".into())
+            Err(format!(
+                "The DRM backend requires either --timeout-seconds (1-{MAX_DRM_TIMEOUT_SECONDS}) or --session."
+            )
+            .into())
         }
         (name, _, _) => Err(format!("Unknown compositor backend: {name}").into()),
     }
@@ -3096,8 +3130,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         }
         RunMode::Help => {
+            let drm_support = if cfg!(feature = "drm") {
+                "enabled"
+            } else {
+                "disabled"
+            };
             println!(
-                "Usage: flowork-compositor [--backend winit]\n       flowork-compositor --backend drm --timeout-seconds <1-60>\n       flowork-compositor --backend drm --session\n\nThe default Winit backend runs nested. Bounded DRM tests require active tty3; persistent DRM sessions require the direct local login on tty1."
+                "Usage: flowork-compositor [--backend winit]\n       flowork-compositor --backend drm --timeout-seconds <1-{MAX_DRM_TIMEOUT_SECONDS}>\n       flowork-compositor --backend drm --session\n\nThe default Winit backend runs nested. Bounded DRM tests require active tty3; persistent DRM sessions require the direct local login on tty1.\nCompiled DRM backend: {drm_support}"
             );
             Ok(())
         }
@@ -3233,6 +3272,20 @@ mod tests {
     }
 
     #[test]
+    fn xwayland_compatibility_requires_explicit_opt_in() {
+        assert!(!xwayland_compatibility_enabled_in(None));
+        assert!(!xwayland_compatibility_enabled_in(Some(
+            std::ffi::OsStr::new("0")
+        )));
+        assert!(!xwayland_compatibility_enabled_in(Some(
+            std::ffi::OsStr::new("true")
+        )));
+        assert!(xwayland_compatibility_enabled_in(Some(
+            std::ffi::OsStr::new("1")
+        )));
+    }
+
+    #[test]
     fn mrflow_cli_shortcut_requires_control_and_m_key() {
         assert!(is_mrflow_cli_shortcut(
             Some(Keysym::from(keysyms::KEY_m)),
@@ -3299,6 +3352,30 @@ mod tests {
             }) if timeout == Duration::from_secs(60)
         ));
         assert!(matches!(
+            parse_run_mode(&[
+                "--backend".into(),
+                "drm".into(),
+                "--timeout-seconds".into(),
+                "120".into(),
+            ]),
+            Ok(RunMode::Drm {
+                timeout: Some(timeout),
+                launch_mode: DrmLaunchMode::BoundedTest
+            }) if timeout == Duration::from_secs(120)
+        ));
+        assert!(matches!(
+            parse_run_mode(&[
+                "--backend".into(),
+                "drm".into(),
+                "--timeout-seconds".into(),
+                "900".into(),
+            ]),
+            Ok(RunMode::Drm {
+                timeout: Some(timeout),
+                launch_mode: DrmLaunchMode::BoundedTest
+            }) if timeout == Duration::from_secs(900)
+        ));
+        assert!(matches!(
             parse_run_mode(&["--backend".into(), "drm".into(), "--session".into(),]),
             Ok(RunMode::Drm {
                 timeout: None,
@@ -3326,7 +3403,7 @@ mod tests {
             "--backend".into(),
             "drm".into(),
             "--timeout-seconds".into(),
-            "61".into(),
+            "901".into(),
         ])
         .is_err());
     }

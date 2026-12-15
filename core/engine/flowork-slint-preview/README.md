@@ -33,6 +33,9 @@ saat shell berjalan di dalam compositor Smithay Flowork; tidak ada fallback GTK/
 Window tracker dan status input menu header juga memakai IPC privat Smithay saja;
 operasi window melaporkan error bila socket compositor tidak tersedia, tanpa
 fallback `wmctrl`/`xprop`.
+Klien yang diluncurkan dari sesi native-only menerima `GDK_BACKEND=wayland`
+dan tanpa `DISPLAY`; fallback GTK X11 hanya diberikan jika compositor
+menyediakan private XWayland display secara eksplisit.
 Kontrol Chats/Connector/Voice/New, judul `Session: ...`, dan notifikasi disembunyikan
 saat panel riwayat ditutup, sedangkan input ringkas untuk membuka chat kembali tetap
 tersedia. Panel atas dan chat lama disembunyikan agar tidak menimpa tema.

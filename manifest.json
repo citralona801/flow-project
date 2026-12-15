@@ -1,15 +1,15 @@
 {
   "format_version": "1.1",
-  "generated_at": "2026-12-15T01:45:13Z",
+  "generated_at": "2026-12-15T02:51:35Z",
   "version": "1.0.0",
-  "manifest_id": "60d04ae590147de99c83bd0838fa85131f2a5033c008b08bc1e2a50d165b60f2",
-  "commit": "533793214084bb3d8580eaa3e9745b6e93e75c7b",
+  "manifest_id": "d7416df1d8f7023fa84daad3e3797559194e0c2b893d79af6381dc135442cbac",
+  "commit": "a19e40c2b870df430b448b72aa9539a2c90d97c9",
   "branch": "main",
   "repository": "https://github.com/flowork-os/AI-Operating-System-AI-OS-.git",
   "raw_base_url": "https://raw.githubusercontent.com/flowork-os/AI-Operating-System-AI-OS-/main",
-  "total_files": 24130,
+  "total_files": 24132,
   "total_symlinks": 184,
-  "total_bytes": 1053539883,
+  "total_bytes": 1053543948,
   "files": {
     "core/README.md": {
       "sha256": "c7121ba539987cbc0bf2280050d53059dafa76c55bf378bfde576ad22db75e8c",
@@ -134286,8 +134286,8 @@
       "target": "/opt/floworkos/apps/flowork-authenticator/assets/flowork-authenticator.svg"
     },
     "core/engine/flowork-slint-preview/README.md": {
-      "sha256": "53df4557cb878637c1ff26e312e8645fb2fec3bfb884fc28d96b85cd560e1247",
-      "size": 4396,
+      "sha256": "418e111b6863bb5f73bb05bf3b05431592e86c89d2733582d843f6b2b34c3aac",
+      "size": 4597,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-slint-preview/README.md"
     },
@@ -134308,6 +134308,12 @@
       "size": 145169,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-slint-preview/Cargo.lock"
+    },
+    "core/engine/flowork-slint-preview/.gitignore": {
+      "sha256": "b53ee26e6ff1da219b0563333a76d2c9ec19eec713d6ee54e11a1edacb0e9f3d",
+      "size": 8,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/.gitignore"
     },
     "core/engine/flowork-slint-preview/Cargo.toml": {
       "sha256": "4292a1cde08b65413d79c075eabcac3ccc26dfff06e06f6033321c05b4d9dd52",
@@ -134580,8 +134586,8 @@
       "target": "/opt/floworkos/engine/flowork-slint-preview/src/main.rs"
     },
     "core/engine/flowork-slint-preview/src/launcher.rs": {
-      "sha256": "a7d4a88230c0d6f611d1dee378412ebbfbcfb27801fda76a548a8dbf3268bcb5",
-      "size": 21883,
+      "sha256": "0e2f6d9e613537347e2e0189e2b190e0075ac44c3d740a925bf3eb4021e18cd1",
+      "size": 22849,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-slint-preview/src/launcher.rs"
     },
@@ -137040,8 +137046,8 @@
       "target": "/opt/floworkos/engine/flowork-compositor/sddm-autologin.conf"
     },
     "core/engine/flowork-compositor/README.md": {
-      "sha256": "70d209163e1070738bb6001cbb0b710dbbcaef83ebeadf0b99d08bc859fc5408",
-      "size": 17620,
+      "sha256": "de2631829c1570ddfa75fa16df39769cb72e90be0b1648cac23fef0ba8672c5d",
+      "size": 17788,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-compositor/README.md"
     },
@@ -137075,6 +137081,12 @@
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-compositor/tty1-getty-override.conf"
     },
+    "core/engine/flowork-compositor/.gitignore": {
+      "sha256": "b53ee26e6ff1da219b0563333a76d2c9ec19eec713d6ee54e11a1edacb0e9f3d",
+      "size": 8,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-compositor/.gitignore"
+    },
     "core/engine/flowork-compositor/flowork-compositor": {
       "sha256": "0931b5d4d5dc5832509dbe1ab5bf33b930ae8f4c30fc658b62445594553960f9",
       "size": 10992696,
@@ -137094,8 +137106,8 @@
       "target": "/opt/floworkos/engine/flowork-compositor/examples/xdg-popup-demo.c"
     },
     "core/engine/flowork-compositor/src/main.rs": {
-      "sha256": "6483266a39e8c0211bee459496f7e6dd04bb6243c1b81deac8fe0e09538a1eed",
-      "size": 127210,
+      "sha256": "82227c4f45260c552aae3e7f3e8d0dace15e6302b2bb7a6954a8fabb97a9b7b2",
+      "size": 129924,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork-compositor/src/main.rs"
     },
