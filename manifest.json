@@ -1,15 +1,15 @@
 {
   "format_version": "1.1",
-  "generated_at": "2026-12-15T01:16:46Z",
+  "generated_at": "2026-12-15T01:24:10Z",
   "version": "1.0.0",
-  "manifest_id": "c4052ca29b0d1cd95dbb62d9a72e1f7bdc6ae5f3ea582d7317525ccc67e8263d",
-  "commit": "c44e7c8770f3399da7c87f31f5fda901661a462c",
+  "manifest_id": "7124c7d25761f271d0acca3a9f3062d4ff2f70294311bf5748ab800b4c0e016c",
+  "commit": "3004e2e0a468cd536915a79505e44e21b4a94c9e",
   "branch": "main",
   "repository": "https://github.com/flowork-os/AI-Operating-System-AI-OS-.git",
   "raw_base_url": "https://raw.githubusercontent.com/flowork-os/AI-Operating-System-AI-OS-/main",
-  "total_files": 24064,
+  "total_files": 24132,
   "total_symlinks": 184,
-  "total_bytes": 909515650,
+  "total_bytes": 1054920947,
   "files": {
     "core/README.md": {
       "sha256": "c7121ba539987cbc0bf2280050d53059dafa76c55bf378bfde576ad22db75e8c",
@@ -130344,7 +130344,7 @@
       "target": "/opt/floworkos/connector/config/settings.json"
     },
     "core/connector/config/models.json": {
-      "sha256": "8d04ae0a5452a5028cc4520db9570bf89821421f4be0491c26d3de2845b3dcd0",
+      "sha256": "040c8c78e92a0d26e65915bcd2b951b4488e2e614fa903718f0ebb1aabac95d7",
       "size": 11452,
       "mode": "664",
       "target": "/opt/floworkos/connector/config/models.json"
@@ -130408,6 +130408,12 @@
       "size": 106,
       "mode": "664",
       "target": "/opt/floworkos/system/environment"
+    },
+    "core/system/manifest.json.gz": {
+      "sha256": "5eb74713e510dfbadf349858f4925d5341bca1f50eb828cc5c5bfcd5736799ff",
+      "size": 1391031,
+      "mode": "664",
+      "target": "/opt/floworkos/system/manifest.json.gz"
     },
     "core/system/glass_hud_spec.md": {
       "sha256": "dcbc70f514927fba5f9a5103bd0b870563c1feb0b345bfe1522f4882d275e09b",
@@ -134285,6 +134291,330 @@
       "mode": "644",
       "target": "/opt/floworkos/apps/flowork-authenticator/assets/flowork-authenticator.svg"
     },
+    "core/engine/flowork-slint-preview/README.md": {
+      "sha256": "11958195e23a29d7f692851f219384a5b9c595aa4e5d748831d1f71d702b2ec7",
+      "size": 4210,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/README.md"
+    },
+    "core/engine/flowork-slint-preview/flowork-slint-preview": {
+      "sha256": "eb48c54f2d1d98baa7b25a1631dcd44dd26ebc98f2cb474a78af57a167ec1df1",
+      "size": 40167760,
+      "mode": "775",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/flowork-slint-preview"
+    },
+    "core/engine/flowork-slint-preview/build.rs": {
+      "sha256": "44584591f60628d48612bd919bcf7df608d1f94dadd6f0a048190cb17406843d",
+      "size": 2249,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/build.rs"
+    },
+    "core/engine/flowork-slint-preview/Cargo.lock": {
+      "sha256": "6e3b311e5269bef6daf50bd1bdfd69ee2ab6019e9196f8530fae930db2feae35",
+      "size": 145169,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/Cargo.lock"
+    },
+    "core/engine/flowork-slint-preview/.gitignore": {
+      "sha256": "b53ee26e6ff1da219b0563333a76d2c9ec19eec713d6ee54e11a1edacb0e9f3d",
+      "size": 8,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/.gitignore"
+    },
+    "core/engine/flowork-slint-preview/Cargo.toml": {
+      "sha256": "4292a1cde08b65413d79c075eabcac3ccc26dfff06e06f6033321c05b4d9dd52",
+      "size": 353,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/Cargo.toml"
+    },
+    "core/engine/flowork-slint-preview/assets/wallpaper-2560x1440.png": {
+      "sha256": "826ade72dec23b3ec3d258c32ccd4ac5e4f081749397f8411596c65420816b29",
+      "size": 2600458,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/wallpaper-2560x1440.png"
+    },
+    "core/engine/flowork-slint-preview/assets/wallpaper-2560x1440.svg": {
+      "sha256": "970622e6ff83e4084de22e96aff3f8a935df22a25030728cf300736c68d7cc13",
+      "size": 7278,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/wallpaper-2560x1440.svg"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/btn-5-bg-remove.png": {
+      "sha256": "1b8b4a16e553bab6dc14777f929d23588a47969920188447916aaa53aca35f87",
+      "size": 2954985,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/btn-5-bg-remove.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/scene-hill-right.png": {
+      "sha256": "a85619a4498f2b58c8c900747b71b7b1593968293bd83b963beac7ad66ca549e",
+      "size": 4190655,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/scene-hill-right.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/orb-fluid.png": {
+      "sha256": "e334c91841433d203e330ab2adafa8f1037ac4508d4752ef32e69c982237a771",
+      "size": 3226445,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/orb-fluid.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/btn-8-track-split.png": {
+      "sha256": "275f4d8f5e80b6c7e0b60f73aafef9415277d488119e16c2a80d6682d468af84",
+      "size": 3024285,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/btn-8-track-split.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/scene-mound.png": {
+      "sha256": "e9595649010fa05dfeb5c50d6b134ff6b02e6026a9884ea7518e029bc543dc1e",
+      "size": 5394265,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/scene-mound.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/scene-cubes-left.png": {
+      "sha256": "e97905022ab2c60174fa0326c2584fed60b53ef695f1025ca402f9bec8be63c0",
+      "size": 4815776,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/scene-cubes-left.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/scene-trails.png": {
+      "sha256": "bfcd22288ba567e36bd997025c7b1a94461e4f9a2ce027ede9286bbec69f3a45",
+      "size": 5834679,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/scene-trails.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/scene-terrace.png": {
+      "sha256": "d133b98476698dc54dbed823a87ac362c4773fdca29ffe3000fe6ecd4144ab51",
+      "size": 4343323,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/scene-terrace.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/scene-pads-right.png": {
+      "sha256": "b702126efc3b2b02762e7fbd758f8ebdb768123442f36b264207aabe7f85b753",
+      "size": 5010595,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/scene-pads-right.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/scene-hill-left.png": {
+      "sha256": "9b63aa3369f43e3ff94a0c30ef8063873ae163611c78004e37b0446236a314fe",
+      "size": 4139674,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/scene-hill-left.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/search-left.png": {
+      "sha256": "8492af6642911493d800bbd2f15eb99df64683a2b7a1a347c8efc27e3d222880",
+      "size": 2971638,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/search-left.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/scene-cubes-right.png": {
+      "sha256": "9ebc4a4e64d475218b7936fe7d44963fafc4ac898de077f331c2af827b6dad1d",
+      "size": 5006746,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/scene-cubes-right.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/scene-grid.png": {
+      "sha256": "08dcbab2377a7cc84f2ed6cfecabdaee85523544901cabb334ab632115f07832",
+      "size": 6818700,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/scene-grid.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/btn-1-vocal.png": {
+      "sha256": "7766d2c50a79cc4a10a73e6d71ffa18a421dad41644b45310a218a21394ddb39",
+      "size": 2938895,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/btn-1-vocal.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/agent-input-frame.png": {
+      "sha256": "d883786c04ca2685fa7d081f935f9354f0a582be26a2c428ae959d17cf32e782",
+      "size": 3087364,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/agent-input-frame.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/scene-backdrop.jpeg": {
+      "sha256": "04ff2f56647025bebf5cf022f4372afee9f2036e68a65a31dad688ade7166546",
+      "size": 1071534,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/scene-backdrop.jpeg"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/menu-tree.png": {
+      "sha256": "af4b58db7c3487c7e92b23ef04e59ec3aa93f33e6686ddba09455a1de5b9071b",
+      "size": 3191476,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/menu-tree.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/btn-6-yt-cover.png": {
+      "sha256": "e9f362c112a9279d6f0eb6ea19024d50129fb3a6f72e7d87b1f51fa5ba538bfd",
+      "size": 3153783,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/btn-6-yt-cover.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/btn-4-title-gen.png": {
+      "sha256": "64dee3a45d789c17ce5901644a9d136724e78b66b716209e5ede9cfb77051a07",
+      "size": 2991519,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/btn-4-title-gen.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/btn-7-4k-render.png": {
+      "sha256": "e409b9fce098eb742f5a802b58def0f73ab54239ada6ee3be57f2238ca3495ab",
+      "size": 3201397,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/btn-7-4k-render.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/btn-2-steam-split.png": {
+      "sha256": "65e514e98858b3335ffb744cddc81acc4c0d51a7c7e4eca325fd661c1efbb6cc",
+      "size": 3040207,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/btn-2-steam-split.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/btn-3-suno5s.png": {
+      "sha256": "ee220a632f1f1324fa8734c2bfc8cbee342569cce5377f4ba86bc249f4551f34",
+      "size": 2931561,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/btn-3-suno5s.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/agent-title.png": {
+      "sha256": "660584cdbea2f9142032f423488106a69d94d661ca5c70e9b9c7504f513ba1b2",
+      "size": 2870704,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/agent-title.png"
+    },
+    "core/engine/flowork-slint-preview/assets/spatial-theme/search-hotkey.png": {
+      "sha256": "0843c9548b7194cb976488b0f82f0343811ea23b960edd04fe0543c9311c321d",
+      "size": 2964958,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/assets/spatial-theme/search-hotkey.png"
+    },
+    "core/engine/flowork-slint-preview/ui/agent_dock.slint": {
+      "sha256": "b1c13202110d7863cf87acc5f9ab11c55c85e26f07206d4633395c0b337a6473",
+      "size": 17745,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/ui/agent_dock.slint"
+    },
+    "core/engine/flowork-slint-preview/ui/file_browser.slint": {
+      "sha256": "74dfc7f8cb9edeac1c894478f060b77a00523276b8eb10c6eab9bbdfcd73f061",
+      "size": 102310,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/ui/file_browser.slint"
+    },
+    "core/engine/flowork-slint-preview/ui/app.slint": {
+      "sha256": "af34b716dba79a9f15795ccfb138993879eab64aa21ad57e5fc7fe4c2778139c",
+      "size": 40520,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/ui/app.slint"
+    },
+    "core/engine/flowork-slint-preview/ui/theme.slint": {
+      "sha256": "b9fbcf5c40b3fc26478aa65f19441c0bee8fdecfd4338e8deccee448f47d1d23",
+      "size": 4661,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/ui/theme.slint"
+    },
+    "core/engine/flowork-slint-preview/ui/icons.slint": {
+      "sha256": "99b9ff000fc6499b4062804a62d8f0b10b182efc790035a3e17b5dee195b46e6",
+      "size": 14320,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/ui/icons.slint"
+    },
+    "core/engine/flowork-slint-preview/ui/top_panel.slint": {
+      "sha256": "b4b6c0fa71c7325fc4f6ce2e85be1361560c660832b1c781fee10abc7ac9536b",
+      "size": 13223,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/ui/top_panel.slint"
+    },
+    "core/engine/flowork-slint-preview/ui/launcher.slint": {
+      "sha256": "2b3d1cd816e58f1337c69ccf156df37ae4b762956692f6d2039cba088a71c8a7",
+      "size": 18429,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/ui/launcher.slint"
+    },
+    "core/engine/flowork-slint-preview/ui/agent_chat.slint": {
+      "sha256": "ace6af070b12211a83ee54f3a1a22bd7ca6b2ce847785f72ee93278eb584ff75",
+      "size": 39236,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/ui/agent_chat.slint"
+    },
+    "core/engine/flowork-slint-preview/ui/context_menu.slint": {
+      "sha256": "97dfdcb020cf46ac9d4be6c6355d27290cb70888b836a090f455c1ee680bddb4",
+      "size": 11594,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/ui/context_menu.slint"
+    },
+    "core/engine/flowork-slint-preview/ui/components/agent-panel.slint": {
+      "sha256": "1e4048c7d1bcc38627eaf93d722a10c777cf41d2555a47825f7ea8219b33d153",
+      "size": 41501,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/ui/components/agent-panel.slint"
+    },
+    "core/engine/flowork-slint-preview/ui/components/spatial-scene.slint": {
+      "sha256": "67b3e641aa394248aa4c3835e3125159f15c195ae9bfe1410a1f354e53d715d5",
+      "size": 11063,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/ui/components/spatial-scene.slint"
+    },
+    "core/engine/flowork-slint-preview/ui/components/top-bar.slint": {
+      "sha256": "61d2f9a2dab2a9c3bc38b1d752a4ae8eebe89bab9402e68910023b70c575b04e",
+      "size": 19905,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/ui/components/top-bar.slint"
+    },
+    "core/engine/flowork-slint-preview/ui/components/presentation-popup.slint": {
+      "sha256": "282621149f561edd54c519612e9a2008ad05acd2705f31aae77f4d7f52fe7058",
+      "size": 8692,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/ui/components/presentation-popup.slint"
+    },
+    "core/engine/flowork-slint-preview/ui/components/menu-tree.slint": {
+      "sha256": "6c2fdd1acc57d7844fc1b7cda77580b220d2f7c86f46405ce3e4be6018731ee7",
+      "size": 13160,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/ui/components/menu-tree.slint"
+    },
+    "core/engine/flowork-slint-preview/ui/components/spatial-search-bar.slint": {
+      "sha256": "737a848fd3659ec09dc5e4308c775d78744673af0a6e1f147299889721fe7450",
+      "size": 7892,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/ui/components/spatial-search-bar.slint"
+    },
+    "core/engine/flowork-slint-preview/src/file_browser.rs": {
+      "sha256": "37163fb003e6a5483a8e34faaf5feae40e3ea7579bef850a749978f1063335f8",
+      "size": 76258,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/src/file_browser.rs"
+    },
+    "core/engine/flowork-slint-preview/src/context_menu.rs": {
+      "sha256": "a64f5d802a3fb3a858797360228f221bd45e9dff7644fbc81b6d65e61a8fe9e9",
+      "size": 25660,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/src/context_menu.rs"
+    },
+    "core/engine/flowork-slint-preview/src/main.rs": {
+      "sha256": "d10312aba454874af5a0ad2aaa92d24098533642a454fb3c9492c70d6869869d",
+      "size": 130044,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/src/main.rs"
+    },
+    "core/engine/flowork-slint-preview/src/launcher.rs": {
+      "sha256": "a7d4a88230c0d6f611d1dee378412ebbfbcfb27801fda76a548a8dbf3268bcb5",
+      "size": 21883,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/src/launcher.rs"
+    },
+    "core/engine/flowork-slint-preview/src/agent.rs": {
+      "sha256": "f63b1283d4b161d0462883e8499634a97c2ee04ebd1eba414e063c0e27ba0df6",
+      "size": 40162,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/src/agent.rs"
+    },
+    "core/engine/flowork-slint-preview/src/window_tracker.rs": {
+      "sha256": "b4926f411d8eb81a8ecc805660ec6f7c0c52bbb5cbc7b11055d89b86366c907e",
+      "size": 11561,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/src/window_tracker.rs"
+    },
+    "core/engine/flowork-slint-preview/src/system_status.rs": {
+      "sha256": "7c3ecfdb3f87baefd262db8cd407513dde6aab6c3806c285ec42c59ead9ac366",
+      "size": 9016,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-slint-preview/src/system_status.rs"
+    },
     "core/engine/shutdown_timer/shutdown_timer.py": {
       "sha256": "6567f75138381ee7d782c8574235773b026d3bbd34279126b9cbb08f41c68a06",
       "size": 43562,
@@ -136714,6 +137044,84 @@
       "size": 14182,
       "mode": "664",
       "target": "/opt/floworkos/engine/flowork_profile/ui/index.html"
+    },
+    "core/engine/flowork-compositor/sddm-autologin.conf": {
+      "sha256": "1e867458c0dc8c80e27408a4595a6297ed72f828cd926992b7618475dc82587d",
+      "size": 44,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-compositor/sddm-autologin.conf"
+    },
+    "core/engine/flowork-compositor/README.md": {
+      "sha256": "658ae355bcec12eda0f25bcf158fc1a59cfa5721f4e57623c1331dbe7efde201",
+      "size": 16910,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-compositor/README.md"
+    },
+    "core/engine/flowork-compositor/flowork-tty1-autostart.sh": {
+      "sha256": "8d2794cff504c0f7616bb026e0cbac9ea1ef7d5e3ada678901aa75c62c646489",
+      "size": 311,
+      "mode": "775",
+      "target": "/opt/floworkos/engine/flowork-compositor/flowork-tty1-autostart.sh"
+    },
+    "core/engine/flowork-compositor/flowork-session.sh": {
+      "sha256": "8e770c5114628fe9f2ce1c257f57c48e8da165fa920967dcf3ecbc01aae2d1b9",
+      "size": 1781,
+      "mode": "775",
+      "target": "/opt/floworkos/engine/flowork-compositor/flowork-session.sh"
+    },
+    "core/engine/flowork-compositor/flowork-smithay.desktop": {
+      "sha256": "7037fad015a966ff6a4587b2c4dc03b0e47237a880f8a0fc909227103e661d82",
+      "size": 226,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-compositor/flowork-smithay.desktop"
+    },
+    "core/engine/flowork-compositor/Cargo.lock": {
+      "sha256": "49471dc0a999a9914f2d2e0f0f1aa39f69234ed27f57621e4a7c24637047ce9c",
+      "size": 63392,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-compositor/Cargo.lock"
+    },
+    "core/engine/flowork-compositor/tty1-getty-override.conf": {
+      "sha256": "27c760ff851a225b4bc807c52beeed559de6ead7eed1e3d875ecf0edb8ff88e2",
+      "size": 83,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-compositor/tty1-getty-override.conf"
+    },
+    "core/engine/flowork-compositor/.gitignore": {
+      "sha256": "b53ee26e6ff1da219b0563333a76d2c9ec19eec713d6ee54e11a1edacb0e9f3d",
+      "size": 8,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-compositor/.gitignore"
+    },
+    "core/engine/flowork-compositor/flowork-compositor": {
+      "sha256": "0931b5d4d5dc5832509dbe1ab5bf33b930ae8f4c30fc658b62445594553960f9",
+      "size": 10992696,
+      "mode": "775",
+      "target": "/opt/floworkos/engine/flowork-compositor/flowork-compositor"
+    },
+    "core/engine/flowork-compositor/Cargo.toml": {
+      "sha256": "d7588e890c0bf5df700ca88d9c52481284800cdce85426671a0e1b9a1fb18967",
+      "size": 749,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-compositor/Cargo.toml"
+    },
+    "core/engine/flowork-compositor/examples/xdg-popup-demo.c": {
+      "sha256": "4f35ba7ee293df1c27f867efcfa04097bc1fb10461475be3e27bddefd86652db",
+      "size": 31792,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-compositor/examples/xdg-popup-demo.c"
+    },
+    "core/engine/flowork-compositor/src/main.rs": {
+      "sha256": "8e6295d6e941ec89dfa8f14b825baa2bac34048349c3cbf26d2672e64874dadf",
+      "size": 121536,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-compositor/src/main.rs"
+    },
+    "core/engine/flowork-compositor/src/bin/drm_probe.rs": {
+      "sha256": "72b91f72bad1ae8374f02f42548bd6ed06cc8d60789128f700da6236712015b7",
+      "size": 3254,
+      "mode": "664",
+      "target": "/opt/floworkos/engine/flowork-compositor/src/bin/drm_probe.rs"
     },
     "core/.flowork/qc_todos.json": {
       "sha256": "df9dabcd8058365bf254a9c36a3c90296f13691710b37faa2982accd305e5c95",
