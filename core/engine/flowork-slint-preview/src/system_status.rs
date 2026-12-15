@@ -16,6 +16,9 @@ pub struct HostStatusSnapshot {
     pub clock_text: String,
     pub wifi_label: String,
     pub wifi_connected: bool,
+    pub wifi_enabled: bool,
+    pub wifi_radio_available: bool,
+    pub wifi_control_error: String,
     pub wifi_is_placeholder: bool,
     pub volume_percent: i32,
     pub volume_label: String,
@@ -31,6 +34,10 @@ pub struct HostStatusSnapshot {
 pub fn read_system_status() -> HostStatusSnapshot {
     let clock_text = Local::now().format("%H:%M").to_string();
     let (wifi_connected, wifi_label, wifi_is_placeholder) = read_internet_status();
+    let (wifi_enabled, wifi_radio_available, wifi_control_error) = match read_wifi_radio_enabled() {
+        Ok(enabled) => (enabled, true, String::new()),
+        Err(error) => (false, false, error),
+    };
     let volume = read_volume_status();
 
     let (battery_percent, battery_label, battery_is_placeholder) =
@@ -40,6 +47,9 @@ pub fn read_system_status() -> HostStatusSnapshot {
         clock_text,
         wifi_label,
         wifi_connected,
+        wifi_enabled,
+        wifi_radio_available,
+        wifi_control_error,
         wifi_is_placeholder,
         volume_percent: volume.percent,
         volume_label: volume.label,
@@ -101,6 +111,31 @@ pub fn set_system_volume(percent: i32) -> Result<(), String> {
 
 pub fn toggle_system_mute() -> Result<(), String> {
     run_pactl(&["set-sink-mute", "@DEFAULT_SINK@", "toggle"])
+}
+
+pub fn set_wifi_radio_enabled(enabled: bool) -> Result<(), String> {
+    run_nmcli(&["radio", "wifi", if enabled { "on" } else { "off" }])
+}
+
+fn read_wifi_radio_enabled() -> Result<bool, String> {
+    let output = Command::new("nmcli")
+        .args(["--terse", "radio", "wifi"])
+        .output()
+        .map_err(|error| format!("Could not run nmcli: {error}"))?;
+    if !output.status.success() {
+        return Err(command_failure("nmcli radio wifi", &output));
+    }
+
+    parse_nm_wifi_radio(&String::from_utf8_lossy(&output.stdout))
+        .ok_or_else(|| "Could not parse nmcli Wi-Fi radio state.".to_string())
+}
+
+fn parse_nm_wifi_radio(raw: &str) -> Option<bool> {
+    match raw.trim() {
+        "enabled" => Some(true),
+        "disabled" => Some(false),
+        _ => None,
+    }
 }
 
 fn read_internet_status() -> (bool, String, bool) {
@@ -194,6 +229,18 @@ fn run_pactl(args: &[&str]) -> Result<(), String> {
     }
 }
 
+fn run_nmcli(args: &[&str]) -> Result<(), String> {
+    let output = Command::new("nmcli")
+        .args(args)
+        .output()
+        .map_err(|error| format!("Could not run nmcli: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(command_failure("nmcli", &output))
+    }
+}
+
 fn command_failure(command: &str, output: &Output) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
     if stderr.is_empty() {
@@ -256,6 +303,13 @@ mod tests {
             Some((false, "Internet status unknown".into(), true))
         );
         assert_eq!(parse_nm_connectivity("unexpected"), None);
+    }
+
+    #[test]
+    fn parses_network_manager_wifi_radio_state() {
+        assert_eq!(parse_nm_wifi_radio("enabled\n"), Some(true));
+        assert_eq!(parse_nm_wifi_radio("disabled"), Some(false));
+        assert_eq!(parse_nm_wifi_radio("unknown"), None);
     }
 
     #[test]

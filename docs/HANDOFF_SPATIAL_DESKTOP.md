@@ -8,7 +8,7 @@ Migrasikan desktop Flowork secara bertahap dari tema dan UI lama ke **tema Spati
 
 Tujuan jangka panjang:
 
-- Kurangi lalu lepaskan ketergantungan desktop pada X11 dan GTK secara bertahap.
+- Kurangi lalu lepaskan ketergantungan desktop pada cinamon, X11 dan GTK secara bertahap.
 - Bergerak menuju compositor berbasis **Smithay** dan UI **Slint** dengan rendering **wgpu**.
 - Jangan menghapus aplikasi, binary, atau data pengguna yang masih diperlukan hanya karena UI lamanya dipensiunkan.
 - Jangan menampilkan reasoning privat/CoT atau output mentah tool ke dalam chat.

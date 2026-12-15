@@ -30,12 +30,29 @@ Screenshot meminta output frame langsung dari compositor Smithay melalui IPC
 Wayland privat, menyimpan PNG, lalu melampirkannya ke pesan berikutnya. Tombol panah
 atas/bawah di sisi riwayat menggulir percakapan panjang. Jalur screenshot ini aktif
 saat shell berjalan di dalam compositor Smithay Flowork; tidak ada fallback GTK/X11.
+Tombol kamera di header juga memakai IPC screenshot Smithay yang sama dan
+menyimpan tangkapan seluruh output di `~/Pictures/Screenshots`, dengan status
+berhasil/gagal pada launcher. Pemilihan area dan clipboard belum dipindahkan ke
+UI Slint, sehingga utility screenshot GTK lama tidak lagi dipanggil dari shell.
 Window tracker dan status input menu header juga memakai IPC privat Smithay saja;
 operasi window melaporkan error bila socket compositor tidak tersedia, tanpa
 fallback `wmctrl`/`xprop`.
+Shortcut desktop XFCE `Web Browser` diarahkan ke aplikasi default HTTP/HTTPS
+secara langsung, bukan menjalankan `exo-open`; browser Chromium di sesi nested
+mendapat profil privat dan dipaksa memakai Wayland agar tidak meneruskan
+permintaan ke instance host.
+Saat File Manager dibuka dari Search maupun jalur lain, fokus keyboard
+dipindahkan ke panel File Manager agar shortcut internal seperti Ctrl+C, Ctrl+X,
+dan Ctrl+V diterima konsisten.
+Input teks Slint memakai clipboard Wayland compositor; dukungan
+`wl_data_device` compositor diperlukan untuk paste teks dari aplikasi native
+seperti Chrome. Uji interaksi lintas-aplikasi runtime tetap diperlukan.
 Klien yang diluncurkan dari sesi native-only menerima `GDK_BACKEND=wayland`
 dan tanpa `DISPLAY`; fallback GTK X11 hanya diberikan jika compositor
 menyediakan private XWayland display secara eksplisit.
+Menu jaringan header mengendalikan radio Wi-Fi melalui NetworkManager `nmcli`
+dan menampilkan error kontrol secara langsung; pengelolaan profil, pemindaian,
+dan penyambungan jaringan belum tersedia sebagai UI native.
 Kontrol Chats/Connector/Voice/New, judul `Session: ...`, dan notifikasi disembunyikan
 saat panel riwayat ditutup, sedangkan input ringkas untuk membuka chat kembali tetap
 tersedia. Panel atas dan chat lama disembunyikan agar tidak menimpa tema.

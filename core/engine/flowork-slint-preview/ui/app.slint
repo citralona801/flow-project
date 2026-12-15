@@ -41,6 +41,8 @@ export component HeaderWindow inherits Window {
     in-out property <bool> volume-menu-open: false;
     in property <[RunningAppEntry]> running-apps: [];
     in property <bool> wifi-enabled: true;
+    in property <bool> wifi-radio-available: false;
+    in property <string> wifi-control-error: "";
     in property <string> wifi-label: "Network status unavailable";
     in property <bool> wifi-is-placeholder: true;
     in property <bool> audio-muted: false;
@@ -49,12 +51,14 @@ export component HeaderWindow inherits Window {
     in property <bool> volume-is-placeholder: true;
     in property <string> volume-control-error: "";
 
-    callback open-network-settings();
+    callback toggle-wifi();
     callback set-volume(float);
     callback toggle-mute();
     callback power-action(string);
     callback take-screenshot();
     callback focus-app(string);
+    callback minimize-app(string);
+    callback toggle-maximize-app(string);
     callback close-app(string);
     callback overlay-state-changed();
 
@@ -71,6 +75,8 @@ export component HeaderWindow inherits Window {
             : 112px;
         s: 1.0;
         wifi-enabled: root.wifi-enabled;
+        wifi-radio-available: root.wifi-radio-available;
+        wifi-control-error: root.wifi-control-error;
         wifi-label: root.wifi-label;
         wifi-is-placeholder: root.wifi-is-placeholder;
         audio-muted: root.audio-muted;
@@ -83,12 +89,14 @@ export component HeaderWindow inherits Window {
         volume-menu-open <=> root.volume-menu-open;
         running-apps: root.running-apps;
 
-        open-network-settings => { root.open-network-settings(); }
+        toggle-wifi => { root.toggle-wifi(); }
         set-volume(percent) => { root.set-volume(percent); }
         toggle-mute => { root.toggle-mute(); }
         power-action(action) => { root.power-action(action); }
         take-screenshot => { root.take-screenshot(); }
         focus-app(window-id) => { root.focus-app(window-id); }
+        minimize-app(window-id) => { root.minimize-app(window-id); }
+        toggle-maximize-app(window-id) => { root.toggle-maximize-app(window-id); }
         close-app(window-id) => { root.close-app(window-id); }
     }
 }
@@ -111,6 +119,11 @@ export component MainWindow inherits Window {
     // Desktop shell state (wallpaper, top panel, launcher, file manager, desktop agent)
     in-out property <bool> launcher-open: true;
     in-out property <bool> file-browser-open: false;
+    in-out property <bool> workflow-picker-mode: false;
+    in-out property <string> workflow-picker-title: "";
+    in-out property <bool> workflow-error-open: false;
+    in-out property <string> workflow-error-title: "";
+    in-out property <string> workflow-error-message: "";
     in-out property <bool> agent-attachment-picker-open: false;
     in-out property <bool> agent-chat-open: false;
     in-out property <bool> status-popover-open: false;
@@ -139,6 +152,9 @@ export component MainWindow inherits Window {
         clock-text: "--:--",
         wifi-label: "Wi-Fi (placeholder)",
         wifi-connected: true,
+        wifi-enabled: true,
+        wifi-radio-available: false,
+        wifi-control-error: "",
         wifi-is-placeholder: true,
         volume-percent: 68,
         volume-label: "Volume 68% (placeholder)",
@@ -221,10 +237,15 @@ export component MainWindow inherits Window {
     callback power-action-requested(string);
     callback power-action-confirmed(string);
     callback focus-running-app(string);
+    callback minimize-running-app(string);
+    callback toggle-maximize-running-app(string);
     callback close-running-app(string);
     callback set-system-volume(float);
     callback toggle-system-mute();
     callback run-spatial-workflow(int);
+    callback workflow-file-confirmed();
+    callback workflow-file-cancelled();
+    callback workflow-error-dismissed();
 
     // File Manager callbacks
     callback file-navigate-path(string);
@@ -269,6 +290,18 @@ export component MainWindow inherits Window {
     callback file-toggle-hidden();
     callback file-clear-error();
 
+    changed file-browser-open => {
+        if (root.file-browser-open) {
+            file-browser-overlay.focus-browser();
+        }
+    }
+
+    changed workflow-picker-mode => {
+        if (root.workflow-picker-mode) {
+            file-browser-overlay.focus-browser();
+        }
+    }
+
     // Desktop Agent callbacks
     callback agent-toggle-chat();
     callback agent-submit-prompt(string);
@@ -296,6 +329,11 @@ export component MainWindow inherits Window {
         capture-key-pressed(event) => {
             if (root.presentation-open && event.text == Key.Escape) {
                 root.presentation-close();
+                return accept;
+            }
+
+            if (root.workflow-error-open && event.text == Key.Escape) {
+                root.workflow-error-dismissed();
                 return accept;
             }
 
@@ -371,13 +409,17 @@ export component MainWindow inherits Window {
                     root.status-popover-open = false;
                     return accept;
                 }
-                if (root.agent-chat-open) {
-                    root.agent-close-chat();
+                if (root.file-browser-open) {
+                    if (root.workflow-picker-mode) {
+                        root.workflow-file-cancelled();
+                    } else {
+                        root.file-browser-open = false;
+                        root.agent-attachment-picker-open = false;
+                    }
                     return accept;
                 }
-                if (root.file-browser-open) {
-                    root.file-browser-open = false;
-                    root.agent-attachment-picker-open = false;
+                if (root.agent-chat-open) {
+                    root.agent-close-chat();
                     return accept;
                 }
                 root.search-query = "";
@@ -504,7 +546,8 @@ export component MainWindow inherits Window {
                 ? (232px * root.spatial-scale)
                 : (112px * root.spatial-scale);
             s: root.spatial-scale;
-            wifi-enabled: root.system-status.wifi-connected;
+            wifi-enabled: root.system-status.wifi-enabled;
+            wifi-control-error: root.system-status.wifi-control-error;
             audio-muted: root.system-status.volume-muted;
             power-menu-open <=> root.power-menu-open;
             running-apps: root.running-apps;
@@ -512,6 +555,8 @@ export component MainWindow inherits Window {
             toggle-mute => { root.toggle-system-mute(); }
             power-action(action) => { root.power-action-requested(action); }
             focus-app(window-id) => { root.focus-running-app(window-id); }
+            minimize-app(window-id) => { root.minimize-running-app(window-id); }
+            toggle-maximize-app(window-id) => { root.toggle-maximize-running-app(window-id); }
             close-app(window-id) => { root.close-running-app(window-id); }
         }
 
@@ -528,6 +573,8 @@ export component MainWindow inherits Window {
             running-apps: root.running-apps;
 
             focus-app(window-id) => { root.focus-running-app(window-id); }
+            minimize-app(window-id) => { root.minimize-running-app(window-id); }
+            toggle-maximize-app(window-id) => { root.toggle-maximize-running-app(window-id); }
             close-app(window-id) => { root.close-running-app(window-id); }
             set-volume(percent) => { root.set-system-volume(percent); }
             toggle-mute => { root.toggle-system-mute(); }
@@ -594,6 +641,8 @@ export component MainWindow inherits Window {
 
             current-dir: root.current-dir;
             current-folder-name: root.current-folder-name;
+            selection-mode: root.workflow-picker-mode;
+            selection-title: root.workflow-picker-title;
             breadcrumbs: root.breadcrumbs;
             folder-search-query <=> root.folder-search-query;
             view-mode: root.view-mode;
@@ -684,6 +733,8 @@ export component MainWindow inherits Window {
             select-all => { root.file-select-all(); }
             toggle-hidden => { root.file-toggle-hidden(); }
             clear-error => { root.file-clear-error(); }
+            confirm-selection => { root.workflow-file-confirmed(); }
+            cancel-selection => { root.workflow-file-cancelled(); }
             close-browser => {
                 root.file-browser-open = false;
                 root.agent-attachment-picker-open = false;
@@ -969,6 +1020,76 @@ export component MainWindow inherits Window {
 
             close => { root.presentation-close(); }
             copy-content(content) => { root.agent-copy-code(content); }
+        }
+
+        if root.workflow-error-open : Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            background: #000000a8;
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+                clicked => {}
+            }
+
+            Rectangle {
+                width: min(520px, parent.width - 48px);
+                height: 236px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: FloworkTheme.radius-md;
+                background: FloworkTheme.glass-surface;
+                border-width: 1px;
+                border-color: FloworkTheme.danger-border;
+
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 14px;
+
+                    Text {
+                        text: root.workflow-error-title;
+                        color: FloworkTheme.text-danger;
+                        font-size: 19px;
+                        font-weight: 600;
+                    }
+
+                    Text {
+                        text: root.workflow-error-message;
+                        color: FloworkTheme.text-primary;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                        vertical-stretch: 1;
+                    }
+
+                    Rectangle {
+                        width: 112px;
+                        height: 34px;
+                        border-radius: FloworkTheme.radius-sm;
+                        background: #7a1f30;
+                        border-width: 1px;
+                        border-color: FloworkTheme.danger-border;
+
+                        Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: "Close";
+                            color: #fff3f4;
+                            font-size: 12px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.workflow-error-dismissed(); }
+                        }
+                    }
+                }
+            }
         }
     }
 }

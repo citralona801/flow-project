@@ -48,50 +48,74 @@ Proyek: Flowork OS — migrasi bertahap ke Smithay + Slint + wgpu
   masalahnya adalah `map_texture` memetakan PBO sebelum swap sehingga EGL
   context untuk surface Winit berubah; pemetaan/penulisan PNG kini dilakukan
   setelah swap. Bukti:
-  [WGPU capture](./nested-wgpu-capture-postswap-20261215-0835.log) /
-  [PNG](./nested-wgpu-capture-postswap-20261215-0835.png) dan
-  [OpenGL capture](./nested-opengl-capture-postswap-20261215-0840.log) /
-  [PNG](./nested-opengl-capture-postswap-20261215-0840.png). Log historis:
-  [WGPU capture](./nested-wgpu-poc-20261215-0758.log),
-  [WGPU tanpa capture](./nested-wgpu-runtime-20261215-0810.log),
-  [OpenGL stabil](./nested-baseline-20261215-0805.log), dan
-  [OpenGL capture sebelum perbaikan](./nested-baseline-capture-20261215-0818.log).
+  WGPU capture /
+  PNG dan
+  OpenGL capture /
+  PNG. Log historis:
+  WGPU capture,
+  WGPU tanpa capture,
+  OpenGL stabil, dan
+  OpenGL capture sebelum perbaikan.
   Tidak ada perubahan dependency produksi atau DRM takeover.
 - Roadmap masih memiliki Gate 1–5 terbuka. Jangan memulai canary/cutover
   sebelum gate prasyarat lulus.
+- Runtime nested OpenGL 1280x720 membuktikan skala fit menjaga kontrol dalam
+  viewport dan header tetap terlihat. Akar masalah header adalah MainWindow
+  dimapping di atas HeaderWindow; compositor kini mengangkat kembali header
+  sesudah jendela dipetakan/difokuskan. Tombol screenshot shell menghasilkan
+  PNG utuh dan preview lampiran terlihat di UI. Pengiriman ke Mr. Flow tidak
+  dilakukan.
+- Screenshot IPC dipublikasikan lewat rename atomik sesudah encoding PNG
+  selesai. Regresi awal menangkap PNG 33-byte yang terpotong; hasil setelah
+  perbaikan lolos validasi semua CRC chunk dan dekompresi 1280x720. Compositor
+  lulus `cargo fmt --check`, 18 tes, dan build. Bukti:
+  runtime,
+  tampilan header/skala, dan
+  preview lampiran lokal.
+- Launcher sekarang mematikan grup browser delapan detik sebelum batas
+  compositor dan tidak melewatkan child proses saat launcher Chrome keluar
+  lebih dulu. Regresi Python berhasil; perubahan belum diuji dalam sesi DRM.
+  Pada saat inspeksi, tes TTY3 berdurasi 18.000 detik dari
+  `launcher-20261215-110238-69623.log` masih berlangsung. Jangan hentikan atau
+  mengubah sesi tersebut, dan jangan memulai DRM takeover lain tanpa izin
+  eksplisit.
 
 ## LANGKAH BERIKUT YANG DIREKOMENDASIKAN
 
 1. Rust stable 1.100.1 tersedia, tetapi PATH shell mengutamakan rustc/cargo 1.75
    dari `/opt/floworkos/bin`. Untuk Slint 1.19.1, gunakan executable toolchain
    stable dan `RUSTUP_HOME`/`RUSTC` eksplisit; jangan mengganti toolchain global.
-2. Uji integrasi capture/lampiran end-to-end setelah regresi capture nested Winit
-   dinyatakan bersih pada WGPU dan OpenGL.
-3. Uji input klien WGPU, skala, presentasi, dan komposisi multi-window. Jangan
-   aktifkan fitur WGPU pada manifest produksi sebelum bukti tersebut tersedia.
-   Smithay output compositor tetap memakai `GlesRenderer`.
-4. Pesan `xprop` menu input-region masih muncul di shell; ganti jalur root-window
-   property dengan IPC Smithay sebelum menutup blocker itu.
-5. Setelah blocker WGPU ditangani, lanjutkan blocker roadmap lain satu per satu:
-   IPC window tracker, integrasi capture/lampiran, clipboard/portal/IME,
-   input/fitur baseline TTY3, serta scanout visual.
+2. Dengan izin yang sesuai, uji pengiriman pesan berlampiran; sampai saat itu
+   jangan kirim prompt atau screenshot keluar. File attach biasa dan voice juga
+   masih perlu diuji.
+3. Uji input klien WGPU, presentasi, dan komposisi multi-window. Jangan aktifkan
+   fitur WGPU pada manifest produksi sebelum bukti tersebut tersedia. Smithay
+   output compositor tetap memakai `GlesRenderer`.
+4. Window tracker dan sinyal menu header memakai IPC Smithay tanpa fallback
+   `wmctrl`/`xprop`; list/focus/close, menu open/closed, header terlihat,
+   capture/lampiran lokal, dan logout telah diuji nested. Lanjutkan uji
+   interaksi menu nyata beserta clipboard/portal/IME dan scanout visual TTY3.
+5. Launcher cleanup regression: jalankan
+   `python3 -m unittest -v /home/mrflow/Downloads/tty3-tools/test_start.py`.
+   Ulangi uji TTY3 bounded hanya dengan izin eksplisit; tes yang sedang berjalan
+   bukan validasi bagi perubahan launcher baru.
 
 ## FILE DAN LOG RUJUKAN
 
 - Roadmap serta gate: [ROADMAP_X11_GTK.md](./ROADMAP_X11_GTK.md)
 - Aturan dan prosedur pengujian: [README.md](./README.md)
 - Audit dependensi/fitur legacy: [X11_GTK_INVENTORY.md](./X11_GTK_INVENTORY.md)
-- Bukti PoC WGPU: [screenshot](./nested-wgpu-poc-20261215-0758.png),
-  [runtime dengan capture](./nested-wgpu-poc-20261215-0758.log), dan
-  [runtime tanpa capture](./nested-wgpu-runtime-20261215-0810.log).
-- Launcher tes TTY3: [start.py](./start.py) — jalankan hanya sesuai prosedur
+- Bukti PoC WGPU: screenshot,
+  runtime dengan capture, dan
+  runtime tanpa capture.
+- Launcher tes TTY3: [start.py](../tty3-tools/start.py) — jalankan hanya sesuai prosedur
   dan izin DRM di README.
 - Log nested:
-  - [klik/wheel dan drag aplikasi ditolak](./nested-app-move-policy-20261215-0733.log)
-  - [drag shell](./nested-shell-drag-20261215-0734.log)
-  - [startup Slint dan temuan portal/GDK](./nested-slint-startup-20261215-0727.log)
-  - [panic saat window ditutup paksa](./nested-window-close-20261215-0733.log)
-  - [cleanup IPC logout bersih](./nested-cleanup-20261215-0735.log)
+  - klik/wheel dan drag aplikasi ditolak
+  - drag shell
+  - startup Slint dan temuan portal/GDK
+  - panic saat window ditutup paksa
+  - cleanup IPC logout bersih
 - Log DRM/browser terakhir tercantum di README; log tersebut tidak membuktikan
   scanout visual atau bahwa halaman Chrome tampil.
 

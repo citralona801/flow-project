@@ -66,6 +66,8 @@ component RadialPowerNode inherits Rectangle {
 export component TopBar inherits Rectangle {
     in property <float> s: 1.0;
     in property <bool> wifi-enabled: true;
+    in property <bool> wifi-radio-available: false;
+    in property <string> wifi-control-error: "";
     in property <string> wifi-label: "Network status unavailable";
     in property <bool> wifi-is-placeholder: true;
     in property <bool> audio-muted: false;
@@ -78,12 +80,14 @@ export component TopBar inherits Rectangle {
     in-out property <bool> volume-menu-open: false;
     in property <[RunningAppEntry]> running-apps: [];
 
-    callback open-network-settings();
+    callback toggle-wifi();
     callback set-volume(float);
     callback toggle-mute();
     callback take-screenshot();
     callback power-action(string);
     callback focus-app(string);
+    callback minimize-app(string);
+    callback toggle-maximize-app(string);
     callback close-app(string);
 
     height: root.power-menu-open ? (232px * root.s)
@@ -134,7 +138,7 @@ export component TopBar inherits Rectangle {
                 spacing: 6px * root.s;
 
                 for app in root.running-apps : Rectangle {
-                    width: 144px * root.s;
+                    width: 184px * root.s;
                     height: 28px * root.s;
                     border-radius: FloworkTheme.radius-control;
                     background: app.focused ? FloworkTheme.glass-surface-selected
@@ -150,7 +154,7 @@ export component TopBar inherits Rectangle {
                         spacing: 2px * root.s;
 
                         Rectangle {
-                            width: 106px * root.s;
+                            width: 98px * root.s;
                             height: parent.height;
                             background: transparent;
 
@@ -169,6 +173,52 @@ export component TopBar inherits Rectangle {
                             app-ta := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.focus-app(app.window-id); }
+                            }
+                        }
+
+                        Rectangle {
+                            width: 20px * root.s;
+                            height: parent.height;
+                            border-radius: FloworkTheme.radius-xs;
+                            background: minimize-ta.has-hover ? FloworkTheme.glass-surface-hover : transparent;
+
+                            Text {
+                                text: app.minimized ? "↗" : "−";
+                                color: FloworkTheme.text-secondary;
+                                font-size: 13px * root.s;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            minimize-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    if (app.minimized) {
+                                        root.focus-app(app.window-id);
+                                    } else {
+                                        root.minimize-app(app.window-id);
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: 20px * root.s;
+                            height: parent.height;
+                            border-radius: FloworkTheme.radius-xs;
+                            background: maximize-ta.has-hover ? FloworkTheme.glass-surface-hover : transparent;
+
+                            Text {
+                                text: app.maximized ? "▣" : "□";
+                                color: FloworkTheme.text-secondary;
+                                font-size: 12px * root.s;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            maximize-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.toggle-maximize-app(app.window-id); }
                             }
                         }
 
@@ -363,14 +413,21 @@ export component TopBar inherits Rectangle {
                 overflow: elide;
             }
 
+            Text {
+                text: root.wifi-control-error;
+                color: #fb7185;
+                font-size: 10px * root.s;
+                overflow: elide;
+            }
+
             Rectangle {
                 width: parent.width;
                 height: 34px * root.s;
                 border-radius: 6px * root.s;
-                background: network-settings-touch.has-hover ? #67e8f944 : #193246;
+                background: wifi-toggle-touch.has-hover ? #67e8f944 : #193246;
 
                 Text {
-                    text: "Manage connections";
+                    text: root.wifi-enabled ? "Turn Wi-Fi off" : "Turn Wi-Fi on";
                     color: #d7ecfa;
                     font-size: 11.5px * root.s;
                     font-weight: 600;
@@ -378,12 +435,10 @@ export component TopBar inherits Rectangle {
                     vertical-alignment: center;
                 }
 
-                network-settings-touch := TouchArea {
+                wifi-toggle-touch := TouchArea {
+                    enabled: root.wifi-radio-available && root.wifi-control-error == "";
                     mouse-cursor: pointer;
-                    clicked => {
-                        root.connection-menu-open = false;
-                        root.open-network-settings();
-                    }
+                    clicked => { root.toggle-wifi(); }
                 }
             }
         }

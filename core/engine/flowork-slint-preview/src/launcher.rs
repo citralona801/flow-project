@@ -49,9 +49,20 @@ fn is_vscode_app(app: &AppItem) -> bool {
         )
 }
 
+fn is_web_browser_alias(app: &AppItem) -> bool {
+    let executable = Path::new(&app.program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(&app.program);
+    executable == "exo-open"
+        && app
+            .args
+            .windows(2)
+            .any(|args| args == ["--launch", "WebBrowser"])
+}
+
 fn chromium_nested_args(args: &[String], profile_dir: &Path) -> Vec<String> {
-    let _ = profile_dir;
-    let mut nested_args = Vec::with_capacity(args.len() + 2);
+    let mut nested_args = Vec::with_capacity(args.len() + 3);
     let mut skip_next = false;
 
     for arg in args {
@@ -69,6 +80,7 @@ fn chromium_nested_args(args: &[String], profile_dir: &Path) -> Vec<String> {
         }
     }
 
+    nested_args.push(format!("--user-data-dir={}", profile_dir.display()));
     nested_args.push("--ozone-platform=wayland".into());
     nested_args
 }
@@ -105,6 +117,78 @@ fn nested_app_profile_dir(app_kind: &str) -> Result<PathBuf, String> {
     Ok(runtime_dir.join(format!("flowork-nested-{app_kind}-{}", std::process::id())))
 }
 
+fn default_browser_application() -> Result<AppItem, String> {
+    let mut last_error = None;
+    for mime_type in ["x-scheme-handler/https", "x-scheme-handler/http"] {
+        let output = Command::new("xdg-mime")
+            .args(["query", "default", mime_type])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| format!("Could not query the default browser (xdg-mime): {error}"))?;
+        if !output.status.success() {
+            let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            last_error = Some(if detail.is_empty() {
+                format!("Could not query the default browser for {mime_type}.")
+            } else {
+                format!("Could not query the default browser for {mime_type}: {detail}")
+            });
+            continue;
+        }
+
+        let desktop_id = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if desktop_id.is_empty() {
+            continue;
+        }
+        let desktop_path = Path::new(&desktop_id);
+        if desktop_path.file_name().and_then(|name| name.to_str()) != Some(desktop_id.as_str())
+            || desktop_path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                != Some("desktop")
+        {
+            return Err(format!(
+                "The configured default browser ID '{desktop_id}' is invalid."
+            ));
+        }
+
+        for directory in desktop_entry_dirs() {
+            let path = directory.join(desktop_path);
+            if path.is_file() {
+                return parse_desktop_file(&path).ok_or_else(|| {
+                    format!(
+                        "The configured default browser entry '{}' is invalid.",
+                        path.display()
+                    )
+                });
+            }
+        }
+        return Err(format!(
+            "The configured default browser entry '{desktop_id}' could not be found."
+        ));
+    }
+
+    Err(last_error
+        .unwrap_or_else(|| "No default browser is configured for HTTP or HTTPS links.".to_string()))
+}
+
+fn resolve_web_browser_alias(
+    app: &AppItem,
+    default_browser: Option<AppItem>,
+) -> Result<Option<AppItem>, String> {
+    if !is_web_browser_alias(app) {
+        return Ok(None);
+    }
+
+    let browser =
+        default_browser.ok_or_else(|| "Could not resolve the Web Browser shortcut.".to_string())?;
+    if is_web_browser_alias(&browser) {
+        return Err(
+            "The configured default browser points back to the Web Browser shortcut.".into(),
+        );
+    }
+    Ok(Some(browser))
+}
+
 fn application_command(
     app: &AppItem,
     nested_wayland_display: Option<&str>,
@@ -116,15 +200,8 @@ fn application_command(
         Some(profile_dir) if is_vscode_app(app) => vscode_nested_args(&app.args, profile_dir),
         _ => app.args.clone(),
     };
-    let mut command = if nested_wayland_display.is_some() {
-        let mut command = Command::new("dbus-run-session");
-        command.arg("--").arg(&app.program).args(&args);
-        command
-    } else {
-        let mut command = Command::new(&app.program);
-        command.args(&args);
-        command
-    };
+    let mut command = Command::new(&app.program);
+    command.args(&args);
 
     if let Some(socket_name) = nested_wayland_display {
         command
@@ -206,6 +283,15 @@ pub fn launch_application(app: &AppItem) -> Result<LaunchOutcome, String> {
         return Ok(LaunchOutcome::OpenFileBrowser);
     }
 
+    let default_browser;
+    let app = if is_web_browser_alias(app) {
+        default_browser = default_browser_application()?;
+        resolve_web_browser_alias(app, Some(default_browser.clone()))?
+            .ok_or_else(|| "Could not resolve the Web Browser shortcut.".to_string())?
+    } else {
+        app.clone()
+    };
+
     if app.program.trim().is_empty() {
         return Err(format!(
             "Application '{}' has no executable configured.",
@@ -236,9 +322,9 @@ pub fn launch_application(app: &AppItem) -> Result<LaunchOutcome, String> {
         .as_ref()
         .and_then(|_| std::env::var("FLOWORK_NESTED_X11_DISPLAY").ok());
     let nested_app_profile = if nested_wayland_display.is_some() {
-        if is_chromium_app(app) {
+        if is_chromium_app(&app) {
             Some(nested_app_profile_dir("chrome")?)
-        } else if is_vscode_app(app) {
+        } else if is_vscode_app(&app) {
             Some(nested_app_profile_dir("vscode")?)
         } else {
             None
@@ -248,7 +334,7 @@ pub fn launch_application(app: &AppItem) -> Result<LaunchOutcome, String> {
     };
 
     application_command(
-        app,
+        &app,
         nested_wayland_display.as_deref(),
         nested_x11_display.as_deref(),
         nested_app_profile.as_deref(),
@@ -534,7 +620,7 @@ mod tests {
     }
 
     #[test]
-    fn nested_app_launch_uses_private_wayland_and_dbus_sessions() {
+    fn nested_app_launch_uses_the_host_dbus_session_and_private_wayland_display() {
         let app = AppItem {
             id: "test".into(),
             name: "Test App".into(),
@@ -547,11 +633,8 @@ mod tests {
 
         let command = application_command(&app, Some("wayland-flowork"), Some(":9"), None);
 
-        assert_eq!(command.get_program(), "dbus-run-session");
-        assert_eq!(
-            command.get_args().collect::<Vec<_>>(),
-            vec!["--", "test-app", "--new-window"]
-        );
+        assert_eq!(command.get_program(), "test-app");
+        assert_eq!(command.get_args().collect::<Vec<_>>(), vec!["--new-window"]);
         let envs = command.get_envs().collect::<Vec<_>>();
         assert!(envs.iter().any(|(key, value)| *key == "WAYLAND_DISPLAY"
             && *value == Some(std::ffi::OsStr::new("wayland-flowork"))));
@@ -617,12 +700,58 @@ mod tests {
         assert_eq!(
             command.get_args().collect::<Vec<_>>(),
             vec![
-                "--",
-                "google-chrome-stable",
                 "--new-window",
-                "--ozone-platform=wayland",
+                "--user-data-dir=/run/user/1000/flowork-nested-chrome-42",
+                "--ozone-platform=wayland"
             ]
         );
+    }
+
+    #[test]
+    fn xfce_web_browser_shortcut_resolves_to_the_default_browser() {
+        let (program, args) =
+            parse_exec_tokens("exo-open --launch WebBrowser %u").expect("desktop command parses");
+        let shortcut = AppItem {
+            id: "xfce4-web-browser".into(),
+            name: "Web Browser".into(),
+            category: "Tools".into(),
+            description: "Open the default web browser".into(),
+            program,
+            args,
+            is_internal_file_browser: false,
+        };
+        let chrome = AppItem {
+            id: "google-chrome".into(),
+            name: "Google Chrome".into(),
+            category: "Tools".into(),
+            description: String::new(),
+            program: "/usr/bin/google-chrome-stable".into(),
+            args: Vec::new(),
+            is_internal_file_browser: false,
+        };
+
+        let resolved = resolve_web_browser_alias(&shortcut, Some(chrome.clone()))
+            .expect("the browser shortcut should resolve")
+            .expect("the browser shortcut should select a concrete browser");
+
+        assert_eq!(resolved, chrome);
+        assert!(!is_web_browser_alias(&resolved));
+    }
+
+    #[test]
+    fn xfce_web_browser_shortcut_reports_an_unresolvable_default() {
+        let shortcut = AppItem {
+            id: "xfce4-web-browser".into(),
+            name: "Web Browser".into(),
+            category: "Tools".into(),
+            description: String::new(),
+            program: "exo-open".into(),
+            args: vec!["--launch".into(), "WebBrowser".into()],
+            is_internal_file_browser: false,
+        };
+
+        let error = resolve_web_browser_alias(&shortcut, None).unwrap_err();
+        assert!(error.contains("resolve the Web Browser shortcut"));
     }
 
     #[test]
@@ -648,8 +777,6 @@ mod tests {
         assert_eq!(
             command.get_args().collect::<Vec<_>>(),
             vec![
-                "--",
-                "/usr/share/code/code",
                 "--file-write",
                 "--new-window",
                 "--ozone-platform=wayland",

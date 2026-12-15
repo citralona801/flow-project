@@ -5,7 +5,9 @@ inside a normal Winit window under the current desktop session. It exposes a
 separate Wayland socket, supports `wl_shm`, EGL/dmabuf client buffers, and
 basic `xdg-shell` toplevel surfaces. Keyboard, pointer, and scroll input from
 the Winit window is forwarded to the focused Wayland client, and frame
-callbacks are sent after rendering.
+callbacks are sent after rendering. The compositor exposes the core
+`wl_data_device` protocol and updates selection focus with keyboard focus so
+native Wayland clients can share clipboard data.
 
 The nested prototype currently uses full repaints instead of querying EGL
 buffer age. On NVIDIA nested Wayland, `eglQuerySurface(EGL_BUFFER_AGE_EXT)`
@@ -33,13 +35,9 @@ preflight; it does not enable the compositor's DRM backend.
 
 The Winit backend remains the default. The DRM runner is opt-in and requires
 the `drm` feature. Its bounded test mode requires active `tty3` and an explicit
-timeout from 1 to 900 seconds. It selects one GPU and one connected output,
-initializes GBM/EGL rendering, and uses libinput and libseat pause/activate
-events:
-
-```sh
-target/release/flowork-compositor --backend drm --timeout-seconds 60
-```
+timeout from 1 to 18,000 seconds (five hours). It selects one GPU and one
+connected output, initializes GBM/EGL rendering, and uses libinput and libseat
+pause/activate events.
 
 First run the non-modesetting preflight directly from the active `tty3`:
 
@@ -47,11 +45,16 @@ First run the non-modesetting preflight directly from the active `tty3`:
 target/release/flowork-drm-probe
 ```
 
-Only if it succeeds, run the bounded compositor test from the same local TTY:
+For an interactive Flowork TTY3 test, use the guarded launcher after preflight:
 
 ```sh
-target/release/flowork-compositor --backend drm --timeout-seconds 60
+python3 /home/mrflow/Downloads/tty3-tools/start.py
 ```
+
+The launcher validates the DRM build and active TTY, asks for explicit
+confirmation, and arms a recovery timer for TTY7 before starting the compositor.
+Do not invoke the DRM compositor directly on a live display: direct invocation
+does not arm a recovery timer.
 
 Build both binaries beforehand with `cargo build --release --features drm
 --bin flowork-compositor` and
@@ -181,8 +184,10 @@ WAYLAND_DISPLAY=wayland-2 alacritty -e sh -lc 'printf "Smithay render test\n"; s
 Replace the example socket with the name printed at startup. Alacritty and the
 Flowork Slint preview have both rendered successfully as nested clients.
 Use the test procedures below to validate popup behavior, keyboard focus, and
-multiple clients. Application toplevels remain maximized and centered in the
-work area; move and resize requests cannot place them over the top panel.
+multiple clients. New application windows are initially sized to about 80% of
+the work area and centered. Native Wayland toplevels can request interactive
+move and resize when they hold a valid pointer grab; the compositor keeps them
+within the output work area.
 Do not move on to a separate DRM/TTY experiment until the nested roadmap
 criteria are complete.
 
@@ -200,31 +205,32 @@ The compositor gives that process its private `WAYLAND_DISPLAY`, sets
 `FLOWORK_NESTED_SHELL=1`, removes the host `DISPLAY`, and
 starts a private XWayland server. It passes the resulting X11 display to the
 shell as `FLOWORK_NESTED_X11_DISPLAY`. Applications launched by the shell use
-the private Wayland socket, the private XWayland display, and a fresh D-Bus
-session, preventing applications from forwarding launch requests to the host
-desktop session. GTK prefers Wayland with X11 fallback; Qt and SDL choose their
-available backend. Chromium apps use the desktop Chrome profile; VS Code
-receives a session-specific profile and a new Wayland window. X11 clipboard
-transfers and host-session D-Bus services such as portals are not integrated
-yet. The shell toplevel is configured fullscreen at the output origin and is
+the private Wayland socket and private XWayland display. Apps inherit the
+user's existing D-Bus session rather than creating a separate bus, so they can
+reach user services; host portal routing and chooser usability from the nested
+Wayland session are not yet verified. GTK prefers Wayland with X11 fallback;
+Qt and SDL choose their available backend. Chromium apps use the desktop Chrome
+profile; VS Code receives a session-specific profile and a new Wayland window.
+X11 clipboard transfers are not integrated yet. The shell toplevel is
+configured fullscreen at the output origin and is
 excluded from ordinary window placement. Ordinary Wayland and X11 applications
-are maximized to the output work area, beginning directly below the 50-pixel
-top panel; smaller Wayland surfaces are centered within that area. Move and
-resize requests from ordinary Wayland application toplevels are currently
-rejected by policy, and XWayland move/resize callbacks are not implemented.
-Only the recognized shell toplevel can use the compositor's pointer move/resize
-grabs. Wayland popups and X11 override-redirect surfaces are constrained below
-the panel. X11 configure requests retain those work-area bounds. In nested mode,
+are placed in the output work area below the 50-pixel top panel. Native Wayland
+applications can move and resize through validated pointer grabs; XWayland
+pointer move/resize callbacks are not implemented. Wayland popups and X11
+override-redirect surfaces are constrained below the panel. X11 configure
+requests retain those work-area bounds. In nested mode,
 the Slint app manages windows through
 the Flowork compositor IPC; confirmed restart and shutdown actions apply to
 the host, while Log Out cleanly ends the Flowork compositor and Slint desktop
 session and returns to the tty1 login shell. The compositor
 creates a private Unix socket in `XDG_RUNTIME_DIR` (mode `0600`) and
 passes its path as
-`FLOWORK_NESTED_IPC_SOCKET`. The newline-delimited protocol accepts `list`,
-`focus<TAB><window-id>`, `close<TAB><window-id>`,
+`FLOWORK_NESTED_IPC_SOCKET`. The newline-delimited protocol accepts `list`, `focus<TAB><window-id>`,
+`minimize<TAB><window-id>`, `toggle-maximize<TAB><window-id>`,
+`close<TAB><window-id>`,
 `header-menu<TAB>open|closed`, and `logout`; responses are JSON. The shell uses
-it to populate the running-app strip and focus or close nested applications,
+it to populate the running-app strip and focus, minimize, maximize, or close
+nested applications,
 request a clean desktop logout, and tell Smithay when its header menu is open.
 Smithay keeps the header above mapped or focused windows, and routes pointer
 input to it only within the visible menu height (112 logical pixels closed,
@@ -234,7 +240,10 @@ tracker has no `wmctrl`/`xprop` fallback; missing or unavailable compositor IPC
 is reported explicitly.
 Capture requests return the final runtime path immediately; the PNG becomes
 visible there only after encoding finishes and the compositor atomically
-renames the completed temporary file into place.
+renames the completed temporary file into place. On DRM, a capture request
+resets the swapchain buffers to force a fresh full repaint, then reads back the
+composited primary-plane DMA-BUF after renderer synchronization and frame
+submission. Winit and DRM therefore use the same PNG publication path.
 
 If XWayland cannot be started, the compositor still launches the shell as a
 native Wayland client without an X11 display; X11 applications are unavailable
@@ -255,6 +264,16 @@ nested Alacritty window. The header menu IPC and capture request were
 runtime-tested; menu input-height boundaries are unit tested. Closing the
 compositor window normally stops the shell child and removes both private
 sockets.
+
+The current source was also runtime-tested in a bounded Winit nested session:
+a nested Alacritty window was maximized, minimized, restored, and unmaximized
+through IPC; each reported state matched the request. The `capture` request
+produced a valid 1280x720 PNG. This verifies compositor IPC/state and screenshot
+capture, not physical taskbar clicks or DRM/TTY behavior. A separate bounded
+TTY3 Chrome run logged a click inside an `xdg_popup` with `hit_popup=true` and
+`target_matched=true`, showing that the compositor routed that click to the
+popup surface. It still logged a GDK seat assertion at Chrome startup; the log
+did not establish a successful download/save or GitHub OAuth flow.
 
 ### Session-preserving restart
 

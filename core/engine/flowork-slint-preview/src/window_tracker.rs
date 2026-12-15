@@ -12,6 +12,8 @@ pub struct RunningWindow {
     pub id: String,
     pub title: String,
     pub focused: bool,
+    pub minimized: bool,
+    pub maximized: bool,
 }
 
 pub fn list_running_windows() -> Result<Vec<RunningWindow>, String> {
@@ -21,6 +23,16 @@ pub fn list_running_windows() -> Result<Vec<RunningWindow>, String> {
 pub fn focus_running_window(id: &str) -> Result<(), String> {
     validate_window_id(id)?;
     compositor_ipc_request("focus", Some(id)).map(|_| ())
+}
+
+pub fn minimize_running_window(id: &str) -> Result<(), String> {
+    validate_window_id(id)?;
+    compositor_ipc_request("minimize", Some(id)).map(|_| ())
+}
+
+pub fn toggle_running_window_maximize(id: &str) -> Result<(), String> {
+    validate_window_id(id)?;
+    compositor_ipc_request("toggle-maximize", Some(id)).map(|_| ())
 }
 
 pub fn close_running_window(id: &str) -> Result<(), String> {
@@ -136,6 +148,14 @@ fn parse_running_windows(raw: &str) -> Result<Vec<RunningWindow>, String> {
                     .get("is_focused")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
+                minimized: window
+                    .get("is_minimized")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                maximized: window
+                    .get("is_maximized")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             })
         })
         .collect())
@@ -163,11 +183,15 @@ mod tests {
                     id: "7".to_string(),
                     title: "Editor".to_string(),
                     focused: true,
+                    minimized: false,
+                    maximized: false,
                 },
                 RunningWindow {
                     id: "8".to_string(),
                     title: "Alacritty".to_string(),
                     focused: false,
+                    minimized: false,
+                    maximized: false,
                 },
             ]
         );
@@ -211,7 +235,9 @@ mod tests {
                 "id": 7,
                 "title": "Editor",
                 "app_id": "code",
-                "is_focused": true
+                "is_focused": true,
+                "is_minimized": true,
+                "is_maximized": false
             }]
         }))
         .unwrap();
@@ -222,7 +248,27 @@ mod tests {
                 id: "7".to_string(),
                 title: "Editor".to_string(),
                 focused: true,
+                minimized: true,
+                maximized: false,
             }]
+        );
+    }
+
+    #[test]
+    fn older_window_responses_default_to_normal_state() {
+        let windows = parse_running_windows(
+            r#"[{"id":7,"app_id":"code","title":"project","is_focused":true}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            windows[0],
+            RunningWindow {
+                id: "7".to_string(),
+                title: "project".to_string(),
+                focused: true,
+                minimized: false,
+                maximized: false,
+            }
         );
     }
 

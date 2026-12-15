@@ -1,5 +1,5 @@
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, HashSet, VecDeque},
     error::Error,
     fs,
     io::{self, BufRead, BufReader, Read, Write},
@@ -33,7 +33,8 @@ use smithay::{
         },
         winit::{self, WinitEvent, WinitGraphicsBackend},
     },
-    delegate_compositor, delegate_output, delegate_seat, delegate_shm, delegate_xdg_shell,
+    delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
+    delegate_xdg_shell,
     desktop::{
         find_popup_root_surface, get_popup_toplevel_coords,
         space::{space_render_elements, Space},
@@ -68,6 +69,13 @@ use smithay::{
         dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier},
         output::{OutputHandler, OutputManagerState},
         seat::WaylandFocus,
+        selection::{
+            data_device::{
+                set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler, DataDeviceState,
+                ServerDndGrabHandler,
+            },
+            SelectionHandler,
+        },
         shell::xdg::{
             PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
             XdgShellState, XdgToplevelSurfaceData,
@@ -91,8 +99,9 @@ const HEADER_WINDOW_TITLE: &str = "Flowork Spatial Header";
 use smithay::{
     backend::{
         allocator::{
+            dmabuf::AsDmabuf,
             gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
-            Format as DrmFormat,
+            Buffer as AllocatorBuffer, Format as DrmFormat,
         },
         drm::{
             compositor::{FrameFlags, PrimaryPlaneElement},
@@ -137,6 +146,13 @@ smithay::backend::renderer::element::render_elements! {
     Space=SpaceRenderElements<GlesRenderer, WaylandSurfaceRenderElement<GlesRenderer>>,
     CursorSurface=WaylandSurfaceRenderElement<GlesRenderer>,
     CursorShape=SolidColorRenderElement,
+}
+
+#[derive(Default)]
+struct ManagedWindowState {
+    minimized: bool,
+    restore_geometry: Option<Rectangle<i32, Logical>>,
+    minimized_location: Option<Point<i32, Logical>>,
 }
 
 #[derive(Clone, Copy)]
@@ -483,6 +499,7 @@ struct FloworkState {
     dmabuf_state: DmabufState,
     _dmabuf_global: DmabufGlobal,
     _output_manager_state: OutputManagerState,
+    data_device_state: DataDeviceState,
     seat_state: SeatState<Self>,
     seat: Seat<Self>,
     pointer: PointerHandle<Self>,
@@ -506,6 +523,7 @@ struct FloworkState {
     shell_child: Option<Child>,
     exit_requested: bool,
     window_ids: Vec<(u64, Window)>,
+    window_states: HashMap<u64, ManagedWindowState>,
     next_window_id: u64,
     pending_screenshot: Option<PathBuf>,
     header_menu_open: bool,
@@ -514,6 +532,8 @@ struct FloworkState {
 enum NestedIpcRequest<'a> {
     List,
     Focus(&'a str),
+    Minimize(&'a str),
+    ToggleMaximize(&'a str),
     Close(&'a str),
     Logout,
     Restart,
@@ -535,6 +555,8 @@ fn parse_nested_ipc_request(request: &str) -> NestedIpcRequest<'_> {
     match (fields.next(), fields.next(), fields.next(), fields.next()) {
         (Some("list"), None, None, None) => NestedIpcRequest::List,
         (Some("focus"), Some(id), None, None) => NestedIpcRequest::Focus(id),
+        (Some("minimize"), Some(id), None, None) => NestedIpcRequest::Minimize(id),
+        (Some("toggle-maximize"), Some(id), None, None) => NestedIpcRequest::ToggleMaximize(id),
         (Some("close"), Some(id), None, None) => NestedIpcRequest::Close(id),
         (Some("logout"), None, None, None) => NestedIpcRequest::Logout,
         (Some("restart"), None, None, None) => NestedIpcRequest::Restart,
@@ -963,7 +985,14 @@ impl FloworkState {
             return None;
         }
 
-        Some(application_work_area(output_geometry).size)
+        let work_area = application_work_area(output_geometry);
+        Some(
+            (
+                (work_area.size.w.saturating_mul(4) / 5).max(1),
+                (work_area.size.h.saturating_mul(4) / 5).max(1),
+            )
+                .into(),
+        )
     }
 
     fn initial_shell_window_size(&self) -> Option<Size<i32, Logical>> {
@@ -1048,6 +1077,7 @@ impl FloworkState {
             let id = self.next_window_id;
             self.next_window_id = self.next_window_id.saturating_add(1);
             self.window_ids.push((id, window.clone()));
+            self.window_states.insert(id, ManagedWindowState::default());
         }
 
         let work_area = self
@@ -1056,10 +1086,17 @@ impl FloworkState {
             .map(application_work_area);
         if is_new_window && !surface.is_override_redirect() {
             if let Some(work_area) = work_area {
-                let geometry = Rectangle::new((0, 0).into(), work_area.size);
+                let geometry = Rectangle::new(
+                    (0, 0).into(),
+                    (
+                        work_area.size.w.saturating_mul(4) / 5,
+                        work_area.size.h.saturating_mul(4) / 5,
+                    )
+                        .into(),
+                );
                 if let Err(error) = surface.configure(geometry) {
                     warn!(
-                        "Could not maximize X11 window {} to the work area: {error}",
+                        "Could not set initial X11 window {} size: {error}",
                         surface.window_id()
                     );
                 }
@@ -1072,7 +1109,7 @@ impl FloworkState {
             Some(area) if surface.is_override_redirect() => {
                 clamp_window_location(area, requested_location, surface.geometry().size)
             }
-            Some(area) => area.loc,
+            Some(area) => centered_window_location(area, surface.geometry().size),
             None => requested_location,
         };
         self.space.map_element(window.clone(), location, true);
@@ -1107,6 +1144,12 @@ impl FloworkState {
         }
         self.window_ids
             .retain(|(_, window)| window.x11_surface() != Some(surface));
+        let live_ids = self
+            .window_ids
+            .iter()
+            .map(|(id, _)| *id)
+            .collect::<HashSet<_>>();
+        self.window_states.retain(|id, _| live_ids.contains(id));
         self.restore_keyboard_focus();
     }
 
@@ -1122,16 +1165,14 @@ impl FloworkState {
     }
 
     fn nested_windows(&self) -> Vec<Value> {
-        self.space
-            .elements()
-            .filter(|window| !self.is_shell_window(window))
-            .filter_map(|window| {
-                let id = self
-                    .window_ids
-                    .iter()
-                    .find(|(_, tracked_window)| tracked_window == window)
-                    .map(|(id, _)| *id)?;
+        self.window_ids
+            .iter()
+            .filter_map(|(id, window)| {
+                if self.is_shell_window(window) {
+                    return None;
+                }
                 let surface = window.wl_surface()?;
+                let state = self.window_states.get(id);
                 let (title, app_id) = if let Some(x11_surface) = window.x11_surface() {
                     let title = x11_surface.title();
                     let app_id = x11_surface.class();
@@ -1173,6 +1214,8 @@ impl FloworkState {
                     "title": title,
                     "app_id": app_id,
                     "is_focused": focused,
+                    "is_minimized": state.is_some_and(|state| state.minimized),
+                    "is_maximized": state.is_some_and(|state| state.restore_geometry.is_some()),
                 }))
             })
             .collect()
@@ -1191,10 +1234,6 @@ impl FloworkState {
             .find(|(window_id, _)| *window_id == id)
             .map(|(_, window)| window.clone())
             .ok_or_else(|| "Application window is no longer open.".to_string())?;
-        let location = self
-            .space
-            .element_location(&window)
-            .ok_or_else(|| "Application window is no longer open.".to_string())?;
 
         match action {
             "focus" => {
@@ -1202,7 +1241,20 @@ impl FloworkState {
                     .wl_surface()
                     .map(|surface| surface.into_owned())
                     .ok_or_else(|| "Application surface is no longer open.".to_string())?;
+                let location = self
+                    .space
+                    .element_location(&window)
+                    .or_else(|| {
+                        self.window_states
+                            .get(&id)
+                            .and_then(|state| state.minimized_location)
+                    })
+                    .unwrap_or_else(|| self.new_window_location());
                 self.space.map_element(window, location, true);
+                if let Some(state) = self.window_states.get_mut(&id) {
+                    state.minimized = false;
+                    state.minimized_location = None;
+                }
                 self.raise_header_shell_window();
                 let keyboard = self
                     .seat
@@ -1213,6 +1265,84 @@ impl FloworkState {
                     Some(surface),
                     smithay::utils::SERIAL_COUNTER.next_serial(),
                 );
+                self.refresh_pointer_focus();
+                Ok(())
+            }
+            "minimize" => {
+                let location = self
+                    .space
+                    .element_location(&window)
+                    .ok_or_else(|| "Application window is already minimized.".to_string())?;
+                self.space.unmap_elem(&window);
+                if let Some(state) = self.window_states.get_mut(&id) {
+                    state.minimized = true;
+                    state.minimized_location = Some(location);
+                }
+                self.restore_keyboard_focus();
+                self.refresh_pointer_focus();
+                Ok(())
+            }
+            "toggle-maximize" => {
+                let work_area = self
+                    .space
+                    .output_geometry(&self.output)
+                    .map(application_work_area)
+                    .ok_or_else(|| "The compositor output has no usable work area.".to_string())?;
+                let restore_geometry = self
+                    .window_states
+                    .get(&id)
+                    .and_then(|state| state.restore_geometry);
+
+                if let Some(geometry) = restore_geometry {
+                    if let Some(toplevel) = window.toplevel() {
+                        toplevel.with_pending_state(|pending| {
+                            pending.states.unset(xdg_toplevel::State::Maximized);
+                            pending.size = Some(geometry.size);
+                            pending.bounds = None;
+                        });
+                        toplevel.send_configure();
+                    } else if let Some(x11_surface) = window.x11_surface() {
+                        x11_surface
+                            .set_maximized(false)
+                            .map_err(|error| format!("Could not restore X11 window: {error}"))?;
+                        x11_surface.configure(Some(geometry)).map_err(|error| {
+                            format!("Could not resize restored X11 window: {error}")
+                        })?;
+                    }
+                    self.space.map_element(window, geometry.loc, true);
+                    if let Some(state) = self.window_states.get_mut(&id) {
+                        state.restore_geometry = None;
+                    }
+                } else {
+                    let location = self
+                        .space
+                        .element_location(&window)
+                        .ok_or_else(|| "Application window is minimized.".to_string())?;
+                    let geometry = Rectangle::new(location, window.geometry().size);
+                    if let Some(toplevel) = window.toplevel() {
+                        toplevel.with_pending_state(|pending| {
+                            pending.states.set(xdg_toplevel::State::Maximized);
+                            pending.size = Some(work_area.size);
+                            pending.bounds = Some(work_area.size);
+                        });
+                        toplevel.send_configure();
+                    } else if let Some(x11_surface) = window.x11_surface() {
+                        x11_surface
+                            .set_maximized(true)
+                            .map_err(|error| format!("Could not maximize X11 window: {error}"))?;
+                        x11_surface
+                            .configure(Some(Rectangle::new(work_area.loc, work_area.size)))
+                            .map_err(|error| {
+                                format!("Could not resize maximized X11 window: {error}")
+                            })?;
+                    }
+                    self.space.map_element(window, work_area.loc, true);
+                    if let Some(state) = self.window_states.get_mut(&id) {
+                        state.restore_geometry = Some(geometry);
+                    }
+                }
+                self.raise_header_shell_window();
+                self.refresh_pointer_focus();
                 Ok(())
             }
             "close" => {
@@ -1241,6 +1371,18 @@ impl FloworkState {
                 Ok(()) => json!({"ok": true}),
                 Err(error) => json!({"ok": false, "error": error}),
             },
+            NestedIpcRequest::Minimize(id) => {
+                match self.handle_nested_window_action("minimize", id) {
+                    Ok(()) => json!({"ok": true}),
+                    Err(error) => json!({"ok": false, "error": error}),
+                }
+            }
+            NestedIpcRequest::ToggleMaximize(id) => {
+                match self.handle_nested_window_action("toggle-maximize", id) {
+                    Ok(()) => json!({"ok": true}),
+                    Err(error) => json!({"ok": false, "error": error}),
+                }
+            }
             NestedIpcRequest::Close(id) => match self.handle_nested_window_action("close", id) {
                 Ok(()) => json!({"ok": true}),
                 Err(error) => json!({"ok": false, "error": error}),
@@ -1293,6 +1435,12 @@ impl FloworkState {
                     std::process::id()
                 ));
                 self.pending_screenshot = Some(path.clone());
+                #[cfg(feature = "drm")]
+                {
+                    if let GraphicsBackend::Drm(backend) = &mut self.backend {
+                        backend.output.reset_buffers();
+                    }
+                }
                 json!({"ok": true, "path": path})
             }
             NestedIpcRequest::HeaderMenu(open) => match self.set_header_menu_open(open) {
@@ -1333,7 +1481,14 @@ impl FloworkState {
         self.space
             .output_geometry(&self.output)
             .map(application_work_area)
-            .map(|work_area| work_area.loc)
+            .map(|work_area| {
+                let size = (
+                    work_area.size.w.saturating_mul(4) / 5,
+                    work_area.size.h.saturating_mul(4) / 5,
+                )
+                    .into();
+                centered_window_location(work_area, size)
+            })
             .unwrap_or((0, TOP_PANEL_HEIGHT).into())
     }
 
@@ -1767,21 +1922,6 @@ impl CompositorHandler for FloworkState {
         let window_committed = window.is_some();
         if let Some(window) = window {
             window.on_commit();
-            if !self.is_shell_window(&window) {
-                if let Some(work_area) = self
-                    .space
-                    .output_geometry(&self.output)
-                    .map(application_work_area)
-                {
-                    let geometry = window.geometry();
-                    if geometry.size.w > 0 && geometry.size.h > 0 {
-                        let location = centered_window_location(work_area, geometry.size);
-                        if self.space.element_location(&window) != Some(location) {
-                            self.space.map_element(window.clone(), location, false);
-                        }
-                    }
-                }
-            }
             if let Some(toplevel) = window.toplevel() {
                 if !toplevel.is_initial_configure_sent() {
                     if !self.is_shell_window(&window) {
@@ -1825,7 +1965,13 @@ impl SeatHandler for FloworkState {
         &mut self.seat_state
     }
 
-    fn focus_changed(&mut self, _seat: &Seat<Self>, _focused: Option<&WlSurface>) {}
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+        set_data_device_focus(
+            &self.display_handle,
+            seat,
+            focused.and_then(|surface| surface.client()),
+        );
+    }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
         match &image {
@@ -1841,6 +1987,20 @@ impl SeatHandler for FloworkState {
     }
 }
 
+impl SelectionHandler for FloworkState {
+    type SelectionUserData = ();
+}
+
+impl DataDeviceHandler for FloworkState {
+    fn data_device_state(&self) -> &DataDeviceState {
+        &self.data_device_state
+    }
+}
+
+impl ClientDndGrabHandler for FloworkState {}
+
+impl ServerDndGrabHandler for FloworkState {}
+
 impl XdgShellHandler for FloworkState {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.xdg_shell_state
@@ -1853,6 +2013,7 @@ impl XdgShellHandler for FloworkState {
             let id = self.next_window_id;
             self.next_window_id = self.next_window_id.saturating_add(1);
             self.window_ids.push((id, window.clone()));
+            self.window_states.insert(id, ManagedWindowState::default());
         }
         let initial_size = if is_shell_window {
             self.initial_shell_window_size()
@@ -1864,8 +2025,6 @@ impl XdgShellHandler for FloworkState {
                 state.size = Some(size);
                 if is_shell_window {
                     state.states.set(xdg_toplevel::State::Fullscreen);
-                } else {
-                    state.states.set(xdg_toplevel::State::Maximized);
                 }
             });
             info!("Requesting initial xdg_toplevel size {}x{}", size.w, size.h);
@@ -1959,6 +2118,12 @@ impl XdgShellHandler for FloworkState {
         self.window_ids.retain(|(_, tracked_window)| {
             tracked_window.wl_surface().as_deref() != Some(&wl_surface)
         });
+        let live_ids = self
+            .window_ids
+            .iter()
+            .map(|(id, _)| *id)
+            .collect::<HashSet<_>>();
+        self.window_states.retain(|id, _| live_ids.contains(id));
         if let Some(window) = window {
             self.space.unmap_elem(&window);
             info!("Unmapped destroyed xdg_toplevel");
@@ -1988,8 +2153,8 @@ impl XdgShellHandler for FloworkState {
         serial: Serial,
         edges: xdg_toplevel::ResizeEdge,
     ) {
-        if !self.is_shell_surface(surface.wl_surface()) {
-            info!("Ignoring resize request; application windows fill the work area.");
+        if self.is_shell_surface(surface.wl_surface()) {
+            info!("Ignoring resize request for the Flowork shell surface.");
             return;
         }
         if matches!(edges, xdg_toplevel::ResizeEdge::None) {
@@ -2064,8 +2229,8 @@ impl XdgShellHandler for FloworkState {
         _seat: smithay::reexports::wayland_server::protocol::wl_seat::WlSeat,
         serial: smithay::utils::Serial,
     ) {
-        if !self.is_shell_surface(surface.wl_surface()) {
-            info!("Ignoring move request; application windows stay centered in the work area.");
+        if self.is_shell_surface(surface.wl_surface()) {
+            info!("Ignoring move request for the Flowork shell surface.");
             return;
         }
         if !self.pointer.has_grab(serial) {
@@ -2289,6 +2454,7 @@ impl XwmHandler for FloworkState {
 }
 
 delegate_compositor!(FloworkState);
+delegate_data_device!(FloworkState);
 smithay::delegate_dmabuf!(FloworkState);
 delegate_output!(FloworkState);
 delegate_seat!(FloworkState);
@@ -2346,6 +2512,7 @@ fn create_state(
     let xwayland_shell_state = XWaylandShellState::new::<FloworkState>(display_handle);
     let output_manager_state =
         OutputManagerState::new_with_xdg_output::<FloworkState>(display_handle);
+    let data_device_state = DataDeviceState::new::<FloworkState>(display_handle);
     let mut seat_state = SeatState::new();
     let mut seat = seat_state.new_wl_seat(display_handle, seat_name);
     let pointer = seat.add_pointer();
@@ -2432,6 +2599,7 @@ fn create_state(
         dmabuf_state,
         _dmabuf_global: dmabuf_global,
         _output_manager_state: output_manager_state,
+        data_device_state,
         seat_state,
         seat,
         pointer,
@@ -2472,6 +2640,7 @@ fn create_state(
         shell_child: None,
         exit_requested: false,
         window_ids: Vec::new(),
+        window_states: HashMap::new(),
         next_window_id: 1,
         pending_screenshot: None,
         header_menu_open: false,
@@ -2583,7 +2752,7 @@ fn copy_winit_frame(
     )?)
 }
 
-fn write_winit_frame(
+fn write_renderer_frame(
     renderer: &mut GlesRenderer,
     mapping: &GlesMapping,
     output_size: Size<i32, Buffer>,
@@ -2774,7 +2943,7 @@ fn run_winit() -> Result<(), Box<dyn Error>> {
             backend.submit(Some(damage))?;
         }
         if let Some((path, size, mapping)) = screenshot {
-            if let Err(error) = write_winit_frame(backend.renderer(), &mapping, size, &path) {
+            if let Err(error) = write_renderer_frame(backend.renderer(), &mapping, size, &path) {
                 let _ = fs::remove_file(&path);
                 warn!("Could not capture Smithay output: {error}");
             }
@@ -2879,11 +3048,39 @@ fn render_drm_frame(state: &mut FloworkState, frame_time: Duration) -> Result<()
     if frame_result.is_empty {
         return Ok(());
     }
-    if frame_result.needs_sync() {
+
+    if frame_result.needs_sync() || state.pending_screenshot.is_some() {
         if let PrimaryPlaneElement::Swapchain(element) = &frame_result.primary_element {
             element.sync.wait()?;
         }
     }
+
+    let screenshot = if let Some(path) = state.pending_screenshot.take() {
+        let capture_result = (|| {
+            let PrimaryPlaneElement::Swapchain(element) = &frame_result.primary_element else {
+                return Err("DRM screenshot frame was not composited.".into());
+            };
+            let dmabuf = element.buffer().export()?;
+            let size = dmabuf.size();
+            let texture = backend.renderer.import_dmabuf(&dmabuf, None)?;
+            let mapping = backend.renderer.copy_texture(
+                &texture,
+                Rectangle::from_size(size),
+                Fourcc::Abgr8888,
+            )?;
+            Ok::<_, Box<dyn Error>>((size, mapping))
+        })();
+        match capture_result {
+            Ok((size, mapping)) => Some((path, size, mapping)),
+            Err(error) => {
+                warn!("Could not capture Smithay DRM output: {error}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     backend.output.queue_frame(())?;
     backend.frame_pending = true;
 
@@ -2896,6 +3093,15 @@ fn render_drm_frame(state: &mut FloworkState, frame_time: Duration) -> Result<()
             |_, _| Some(output.clone()),
         );
     }
+
+    drop(frame_result);
+    if let Some((path, size, mapping)) = screenshot {
+        if let Err(error) = write_renderer_frame(&mut backend.renderer, &mapping, size, &path) {
+            let _ = fs::remove_file(&path);
+            warn!("Could not publish Smithay DRM screenshot: {error}");
+        }
+    }
+
     Ok(())
 }
 
@@ -3052,7 +3258,7 @@ enum RunMode {
     Help,
 }
 
-const MAX_DRM_TIMEOUT_SECONDS: u64 = 900;
+const MAX_DRM_TIMEOUT_SECONDS: u64 = 5 * 60 * 60;
 
 fn parse_run_mode(args: &[String]) -> Result<RunMode, Box<dyn Error>> {
     let mut backend = None;
@@ -3206,6 +3412,14 @@ mod tests {
         assert!(matches!(
             parse_nested_ipc_request("focus\t7"),
             NestedIpcRequest::Focus("7")
+        ));
+        assert!(matches!(
+            parse_nested_ipc_request("minimize\t7"),
+            NestedIpcRequest::Minimize("7")
+        ));
+        assert!(matches!(
+            parse_nested_ipc_request("toggle-maximize\t7"),
+            NestedIpcRequest::ToggleMaximize("7")
         ));
         assert!(matches!(
             parse_nested_ipc_request("capture"),
@@ -3376,6 +3590,18 @@ mod tests {
             }) if timeout == Duration::from_secs(900)
         ));
         assert!(matches!(
+            parse_run_mode(&[
+                "--backend".into(),
+                "drm".into(),
+                "--timeout-seconds".into(),
+                "18000".into(),
+            ]),
+            Ok(RunMode::Drm {
+                timeout: Some(timeout),
+                launch_mode: DrmLaunchMode::BoundedTest
+            }) if timeout == Duration::from_secs(18000)
+        ));
+        assert!(matches!(
             parse_run_mode(&["--backend".into(), "drm".into(), "--session".into(),]),
             Ok(RunMode::Drm {
                 timeout: None,
@@ -3403,7 +3629,7 @@ mod tests {
             "--backend".into(),
             "drm".into(),
             "--timeout-seconds".into(),
-            "901".into(),
+            "18001".into(),
         ])
         .is_err());
     }

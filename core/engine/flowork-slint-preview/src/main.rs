@@ -44,12 +44,12 @@ use crate::launcher::{
     filter_apps, launch_application, load_application_catalog, AppItem, LaunchOutcome,
 };
 use crate::system_status::{
-    read_system_status, read_volume_status, set_system_volume, toggle_system_mute,
-    HostStatusSnapshot,
+    read_system_status, read_volume_status, set_system_volume, set_wifi_radio_enabled,
+    toggle_system_mute, HostStatusSnapshot,
 };
 use crate::window_tracker::{
     close_running_window, display_title, focus_running_window, list_running_windows,
-    set_header_menu_open, RunningWindow,
+    minimize_running_window, set_header_menu_open, toggle_running_window_maximize, RunningWindow,
 };
 
 slint::include_modules!();
@@ -69,6 +69,7 @@ struct FileManagerState {
     selected_paths: Vec<PathBuf>,
     anchor_index: Option<usize>,
     folder_search: String,
+    selection_extensions: Option<&'static [&'static str]>,
     view_mode: ViewMode,
     sort_field: SortField,
     sort_asc: bool,
@@ -82,6 +83,13 @@ struct FileManagerState {
     pending_delete: PendingDeleteState,
     pending_rename_target: Option<PathBuf>,
     context_menu: MenuContextState,
+}
+
+#[derive(Clone, Copy)]
+struct WorkflowInputSpec {
+    title: &'static str,
+    filter: &'static str,
+    extensions: &'static [&'static str],
 }
 
 #[derive(Debug)]
@@ -183,29 +191,6 @@ fn request_power_action(action: &str) -> Result<(), String> {
     } else {
         Err(format!("systemctl {} failed: {}", verb, detail))
     }
-}
-
-fn launch_network_settings() -> Result<(), String> {
-    Command::new("nm-connection-editor")
-        .stdin(Stdio::null())
-        .spawn()
-        .map(|_| ())
-        .map_err(|error| format!("Could not launch network settings: {error}"))
-}
-
-fn launch_screenshot() -> Result<(), String> {
-    let installed = Path::new("/opt/floworkos/bin/flowork-screenshot");
-    let executable = if installed.is_file() {
-        installed.to_path_buf()
-    } else {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bin/flowork-screenshot")
-    };
-
-    Command::new(&executable)
-        .stdin(Stdio::null())
-        .spawn()
-        .map(|_| ())
-        .map_err(|error| format!("Could not launch screenshot tool: {error}"))
 }
 
 fn mrflow_event_text(value: Option<&serde_json::Value>) -> Option<String> {
@@ -850,6 +835,13 @@ fn capture_agent_screenshot() -> Result<PathBuf, String> {
 }
 
 fn capture_smithay_nested_screenshot(ipc_socket: &Path) -> Result<PathBuf, String> {
+    capture_smithay_screenshot_to(ipc_socket, &home_directory().join("Pictures/Screenshots"))
+}
+
+fn capture_smithay_screenshot_to(
+    ipc_socket: &Path,
+    screenshots_dir: &Path,
+) -> Result<PathBuf, String> {
     let mut stream = UnixStream::connect(ipc_socket)
         .map_err(|error| format!("Could not connect to Smithay screenshot service: {error}"))?;
     stream
@@ -885,16 +877,17 @@ fn capture_smithay_nested_screenshot(ipc_socket: &Path) -> Result<PathBuf, Strin
         }
         thread::sleep(Duration::from_millis(30));
     }
-    if fs::metadata(&source_path)
-        .map_err(|error| format!("Could not inspect Smithay screenshot: {error}"))?
-        .len()
-        == 0
-    {
-        return Err("Smithay created an empty screenshot file.".to_string());
+    let mut source_file = fs::File::open(&source_path)
+        .map_err(|error| format!("Could not open Smithay screenshot: {error}"))?;
+    let mut png_signature = [0; 8];
+    source_file
+        .read_exact(&mut png_signature)
+        .map_err(|error| format!("Could not read Smithay screenshot header: {error}"))?;
+    if png_signature != *b"\x89PNG\r\n\x1a\n" {
+        return Err("Smithay created a file that is not a PNG screenshot.".to_string());
     }
 
-    let screenshots_dir = home_directory().join("Pictures/Screenshots");
-    fs::create_dir_all(&screenshots_dir)
+    fs::create_dir_all(screenshots_dir)
         .map_err(|error| format!("Could not create screenshot directory: {error}"))?;
     let output_path = screenshots_dir.join(
         source_path
@@ -1011,35 +1004,57 @@ fn speak_agent_reply(response: &str, reset: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn choose_workflow_input(title: &str, file_filter: &str) -> Result<Option<PathBuf>, String> {
-    let output = Command::new("zenity")
-        .args([
-            "--file-selection",
-            &format!("--title={title}"),
-            &format!("--file-filter={file_filter}"),
-        ])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| format!("Could not open the file picker: {error}"))?;
+fn workflow_input_spec(workflow_id: i32) -> Option<WorkflowInputSpec> {
+    const AUDIO_EXTENSIONS: &[&str] = &["wav", "mp3", "flac", "ogg", "m4a", "aac", "opus"];
+    match workflow_id {
+        1 => Some(WorkflowInputSpec {
+            title: "Choose audio for Vocal Master",
+            filter: "Audio files: .wav, .mp3, .flac, .ogg, .m4a, .aac, .opus",
+            extensions: AUDIO_EXTENSIONS,
+        }),
+        2 => Some(WorkflowInputSpec {
+            title: "Choose audio for Stem Split",
+            filter: "Audio files: .wav, .mp3, .flac, .ogg, .m4a, .aac, .opus",
+            extensions: AUDIO_EXTENSIONS,
+        }),
+        3 => Some(WorkflowInputSpec {
+            title: "Choose audio for Suno 59s",
+            filter: "Audio files: .wav, .mp3, .flac, .ogg, .m4a, .aac, .opus",
+            extensions: AUDIO_EXTENSIONS,
+        }),
+        5 => Some(WorkflowInputSpec {
+            title: "Choose image for Background Remove",
+            filter: "Image files: .png, .jpg, .jpeg, .webp, .bmp, .tif, .tiff",
+            extensions: &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"],
+        }),
+        _ => None,
+    }
+}
 
-    if output.status.success() {
-        let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if selected.is_empty() {
-            return Err("The file picker returned an empty path.".to_string());
-        }
-        return Ok(Some(PathBuf::from(selected)));
+fn validate_workflow_input(path: &Path, spec: WorkflowInputSpec) -> Result<(), String> {
+    if !path.is_file() {
+        return Err("Choose an existing file.".to_string());
     }
 
-    if output.status.code() == Some(1) {
-        return Ok(None);
+    if !workflow_input_extension_allowed(path, spec) {
+        return Err(format!("Choose a file matching {}.", spec.filter));
     }
 
-    let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    if detail.is_empty() {
-        Err(format!("The file picker exited with {}.", output.status))
-    } else {
-        Err(format!("The file picker failed: {detail}"))
-    }
+    Ok(())
+}
+
+fn workflow_input_extension_allowed(path: &Path, spec: WorkflowInputSpec) -> bool {
+    path_has_allowed_extension(path, spec.extensions)
+}
+
+fn path_has_allowed_extension(path: &Path, extensions: &[&str]) -> bool {
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default();
+    extensions
+        .iter()
+        .any(|allowed| extension.eq_ignore_ascii_case(allowed))
 }
 
 fn build_spatial_workflow_command(
@@ -1095,26 +1110,11 @@ fn build_spatial_workflow_command(
     Ok(command)
 }
 
-fn run_spatial_workflow(workflow_id: i32) {
-    let file_input = match workflow_id {
-        1 => Some((
-            "Choose audio for Vocal Master",
-            "Audio files | *.wav *.mp3 *.flac *.ogg *.m4a *.aac *.opus",
-        )),
-        2 => Some((
-            "Choose audio for Stem Split",
-            "Audio files | *.wav *.mp3 *.flac *.ogg *.m4a *.aac *.opus",
-        )),
-        3 => Some((
-            "Choose audio for Suno 59s",
-            "Audio files | *.wav *.mp3 *.flac *.ogg *.m4a *.aac *.opus",
-        )),
-        5 => Some((
-            "Choose image for Background Remove",
-            "Image files | *.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff",
-        )),
-        _ => None,
-    };
+fn run_spatial_workflow(
+    workflow_id: i32,
+    input: Option<PathBuf>,
+    error_sender: Sender<(String, String)>,
+) {
     let label = match workflow_id {
         1 => "Vocal Master",
         2 => "Stem Split",
@@ -1128,51 +1128,34 @@ fn run_spatial_workflow(workflow_id: i32) {
     };
 
     std::thread::spawn(move || {
-        let input = match file_input {
-            Some((title, filter)) => match choose_workflow_input(title, filter) {
-                Ok(Some(input)) => Some(input),
-                Ok(None) => return,
-                Err(error) => {
-                    show_workflow_error(label, error);
-                    return;
-                }
-            },
-            None => None,
-        };
-
         let mut command = match build_spatial_workflow_command(workflow_id, input.as_deref()) {
             Ok(command) => command,
             Err(error) => {
-                show_workflow_error(label, error);
+                show_workflow_error(&error_sender, label, error);
                 return;
             }
         };
 
         match command.status() {
             Ok(status) if status.success() => {}
-            Ok(status) => {
-                show_workflow_error(label, format!("The workflow exited with status {status}."))
-            }
-            Err(error) => show_workflow_error(label, format!("Could not launch workflow: {error}")),
+            Ok(status) => show_workflow_error(
+                &error_sender,
+                label,
+                format!("The workflow exited with status {status}."),
+            ),
+            Err(error) => show_workflow_error(
+                &error_sender,
+                label,
+                format!("Could not launch workflow: {error}"),
+            ),
         }
     });
 }
 
-fn show_workflow_error(label: &str, message: String) {
-    match Command::new("zenity")
-        .arg("--error")
-        .arg(format!("--title=Flowork {label}"))
-        .arg(format!("--text={message}"))
-        .stdin(Stdio::null())
-        .status()
-    {
-        Ok(status) if status.success() => {}
-        Ok(status) => {
-            eprintln!("[Flowork workflow] {label}: {message} (dialog exited with {status})")
-        }
-        Err(error) => {
-            eprintln!("[Flowork workflow] {label}: {message} (could not show dialog: {error})")
-        }
+fn show_workflow_error(sender: &Sender<(String, String)>, label: &str, message: String) {
+    eprintln!("[Flowork workflow] {label}: {message}");
+    if let Err(error) = sender.send((format!("Flowork {label}"), message)) {
+        eprintln!("[Flowork workflow] Could not notify the desktop UI: {error}");
     }
 }
 
@@ -1183,6 +1166,8 @@ fn to_slint_running_apps(windows: &[RunningWindow]) -> ModelRc<RunningAppEntry> 
             window_id: SharedString::from(window.id.as_str()),
             title: SharedString::from(display_title(&window.title)),
             focused: window.focused,
+            minimized: window.minimized,
+            maximized: window.maximized,
         })
         .collect::<Vec<_>>();
     ModelRc::new(VecModel::from(entries))
@@ -1253,6 +1238,9 @@ fn apply_system_status(ui: &MainWindow, snap: HostStatusSnapshot) {
         clock_text: SharedString::from(snap.clock_text),
         wifi_label: SharedString::from(snap.wifi_label),
         wifi_connected: snap.wifi_connected,
+        wifi_enabled: snap.wifi_enabled,
+        wifi_radio_available: snap.wifi_radio_available,
+        wifi_control_error: SharedString::from(snap.wifi_control_error),
         wifi_is_placeholder: snap.wifi_is_placeholder,
         volume_percent: snap.volume_percent,
         volume_label: SharedString::from(snap.volume_label),
@@ -1267,7 +1255,9 @@ fn apply_system_status(ui: &MainWindow, snap: HostStatusSnapshot) {
 
 fn sync_header_status(ui: &MainWindow, header: &HeaderWindow) {
     let status = ui.get_system_status();
-    header.set_wifi_enabled(status.wifi_connected);
+    header.set_wifi_enabled(status.wifi_enabled);
+    header.set_wifi_radio_available(status.wifi_radio_available);
+    header.set_wifi_control_error(status.wifi_control_error);
     header.set_wifi_label(status.wifi_label);
     header.set_wifi_is_placeholder(status.wifi_is_placeholder);
     header.set_audio_muted(status.volume_muted);
@@ -1520,6 +1510,15 @@ fn sync_selection_and_preview_ui(ui: &MainWindow, state: &FileManagerState) {
     let mut file_models = Vec::new();
 
     for (idx, entry) in state.entries.iter().enumerate() {
+        let is_allowed_file = entry.is_dir
+            || state
+                .selection_extensions
+                .map(|extensions| path_has_allowed_extension(&entry.full_path, extensions))
+                .unwrap_or(true);
+        if !is_allowed_file {
+            continue;
+        }
+
         let is_selected = state.selected_paths.contains(&entry.full_path);
         let slint_entry = to_slint_file_entry(idx, entry, is_selected);
         if entry.is_dir {
@@ -2077,6 +2076,7 @@ fn main() -> Result<(), slint::PlatformError> {
         selected_paths: Vec::new(),
         anchor_index: None,
         folder_search: String::new(),
+        selection_extensions: None,
         view_mode: ViewMode::Grid,
         sort_field: SortField::Name,
         sort_asc: true,
@@ -2087,6 +2087,8 @@ fn main() -> Result<(), slint::PlatformError> {
         pending_rename_target: None,
         context_menu: MenuContextState::default(),
     }));
+    let pending_workflow_input = Rc::new(RefCell::new(None::<(i32, WorkflowInputSpec)>));
+    let (workflow_error_sender, workflow_error_receiver) = mpsc::channel();
 
     sync_running_apps(&ui, &header);
     sync_launcher_ui(&ui, &mut launcher_state.borrow_mut());
@@ -2100,7 +2102,108 @@ fn main() -> Result<(), slint::PlatformError> {
             sync_agent_ui(&ui, &agent_state.borrow(), &fm_state.borrow());
         }
     }
-    ui.on_run_spatial_workflow(run_spatial_workflow);
+    {
+        let ui_weak = ui.as_weak();
+        let fm = Rc::clone(&fm_state);
+        let pending = Rc::clone(&pending_workflow_input);
+        let error_sender = workflow_error_sender.clone();
+        ui.on_run_spatial_workflow(move |workflow_id| {
+            if let Some(spec) = workflow_input_spec(workflow_id) {
+                if let Some(ui) = ui_weak.upgrade() {
+                    *pending.borrow_mut() = Some((workflow_id, spec));
+                    ui.set_file_browser_open(true);
+                    ui.set_workflow_picker_title(SharedString::from(spec.title));
+                    ui.set_workflow_picker_mode(true);
+                    ui.set_agent_attachment_picker_open(false);
+                    ui.set_file_error_message(SharedString::default());
+                    ui.set_file_info_message(SharedString::from(spec.filter));
+
+                    let mut fs = fm.borrow_mut();
+                    fs.selected_paths.clear();
+                    fs.anchor_index = None;
+                    fs.folder_search.clear();
+                    fs.active_tag_filter = None;
+                    fs.selection_extensions = Some(spec.extensions);
+                    ui.set_folder_search_query(SharedString::default());
+                    let current_dir = fs.current_dir.clone();
+                    reload_directory(&ui, &mut fs, current_dir);
+                }
+            } else {
+                run_spatial_workflow(workflow_id, None, error_sender.clone());
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let fm = Rc::clone(&fm_state);
+        let pending = Rc::clone(&pending_workflow_input);
+        let error_sender = workflow_error_sender.clone();
+        ui.on_workflow_file_confirmed(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                let Some((workflow_id, spec)) = *pending.borrow() else {
+                    ui.set_file_error_message(SharedString::from(
+                        "No file-based workflow is awaiting input.",
+                    ));
+                    return;
+                };
+                let selected = fm.borrow().selected_paths.clone();
+                if selected.len() != 1 {
+                    ui.set_file_error_message(SharedString::from(
+                        "Select exactly one file to continue.",
+                    ));
+                    return;
+                }
+                if let Err(error) = validate_workflow_input(&selected[0], spec) {
+                    ui.set_file_error_message(SharedString::from(error));
+                    return;
+                }
+
+                pending.borrow_mut().take();
+                {
+                    let mut fs = fm.borrow_mut();
+                    fs.selection_extensions = None;
+                    fs.selected_paths.clear();
+                    fs.anchor_index = None;
+                }
+                ui.set_workflow_picker_mode(false);
+                ui.set_file_browser_open(false);
+                ui.set_file_error_message(SharedString::default());
+                ui.set_file_info_message(SharedString::default());
+                run_spatial_workflow(workflow_id, Some(selected[0].clone()), error_sender.clone());
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let fm = Rc::clone(&fm_state);
+        let pending = Rc::clone(&pending_workflow_input);
+        ui.on_workflow_file_cancelled(move || {
+            pending.borrow_mut().take();
+            {
+                let mut fs = fm.borrow_mut();
+                fs.selection_extensions = None;
+                fs.selected_paths.clear();
+                fs.anchor_index = None;
+            }
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_workflow_picker_mode(false);
+                ui.set_file_browser_open(false);
+                ui.set_file_error_message(SharedString::default());
+                ui.set_file_info_message(SharedString::default());
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_workflow_error_dismissed(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_workflow_error_open(false);
+            }
+        });
+    }
 
     {
         let ui_weak = ui.as_weak();
@@ -2228,19 +2331,55 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    header.on_open_network_settings(|| {
-        if let Err(error) = launch_network_settings() {
-            eprintln!("[Flowork header] {}", error);
-        }
-    });
-
-    header.on_take_screenshot(|| {
-        if let Err(error) = launch_screenshot() {
-            eprintln!("[Flowork header] {}", error);
-        }
-    });
-
     let status_refreshing = Arc::new(AtomicBool::new(false));
+    header.on_toggle_wifi({
+        let ui_weak = ui.as_weak();
+        let header_weak = header.as_weak();
+        let refreshing = Arc::clone(&status_refreshing);
+        move || {
+            let Some(header) = header_weak.upgrade() else {
+                return;
+            };
+            let result = set_wifi_radio_enabled(!header.get_wifi_enabled());
+            if let Err(error) = result {
+                if let (Some(ui), Some(header)) = (ui_weak.upgrade(), header_weak.upgrade()) {
+                    let mut status = ui.get_system_status();
+                    status.wifi_control_error = SharedString::from(error);
+                    ui.set_system_status(status);
+                    sync_header_status(&ui, &header);
+                }
+                return;
+            }
+
+            refresh_system_status_async(
+                ui_weak.clone(),
+                header_weak.clone(),
+                Arc::clone(&refreshing),
+            );
+        }
+    });
+
+    {
+        let ui_weak = ui.as_weak();
+        header.on_take_screenshot(move || match capture_agent_screenshot() {
+            Ok(path) => {
+                let message = format!("Screenshot saved to {}", path.display());
+                eprintln!("[Flowork header] {message}");
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_launcher_status_is_error(false);
+                    ui.set_launcher_status_message(SharedString::from(message));
+                }
+            }
+            Err(error) => {
+                eprintln!("[Flowork header] {error}");
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_launcher_status_is_error(true);
+                    ui.set_launcher_status_message(SharedString::from(error));
+                }
+            }
+        });
+    }
+
     refresh_system_status_async(
         ui.as_weak(),
         header.as_weak(),
@@ -2286,8 +2425,56 @@ fn main() -> Result<(), slint::PlatformError> {
 
     {
         let ui_weak = ui.as_weak();
+        ui.on_minimize_running_app(move |window_id| {
+            if let Err(error) = minimize_running_window(window_id.as_str()) {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_launcher_status_is_error(true);
+                    ui.set_launcher_status_message(SharedString::from(error));
+                }
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_toggle_maximize_running_app(move |window_id| {
+            if let Err(error) = toggle_running_window_maximize(window_id.as_str()) {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_launcher_status_is_error(true);
+                    ui.set_launcher_status_message(SharedString::from(error));
+                }
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
         header.on_focus_app(move |window_id| {
             if let Err(error) = focus_running_window(window_id.as_str()) {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_launcher_status_is_error(true);
+                    ui.set_launcher_status_message(SharedString::from(error));
+                }
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        header.on_minimize_app(move |window_id| {
+            if let Err(error) = minimize_running_window(window_id.as_str()) {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_launcher_status_is_error(true);
+                    ui.set_launcher_status_message(SharedString::from(error));
+                }
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        header.on_toggle_maximize_app(move |window_id| {
+            if let Err(error) = toggle_running_window_maximize(window_id.as_str()) {
                 if let Some(ui) = ui_weak.upgrade() {
                     ui.set_launcher_status_is_error(true);
                     ui.set_launcher_status_message(SharedString::from(error));
@@ -2544,6 +2731,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 {
                     if entry.is_dir {
                         reload_directory(&ui, &mut fs, entry.full_path);
+                    } else if ui.get_workflow_picker_mode() {
+                        fs.selected_paths = vec![entry.full_path];
+                        fs.anchor_index = Some(idx as usize);
+                        sync_selection_and_preview_ui(&ui, &fs);
                     } else if ui.get_agent_attachment_picker_open() {
                         let mut agent = ag.borrow_mut();
                         agent.attach_path(Some(entry.full_path));
@@ -2980,6 +3171,10 @@ fn main() -> Result<(), slint::PlatformError> {
         let fm = Rc::clone(&fm_state);
         ui.on_agent_close_chat(move || {
             if let Some(ui) = ui_weak.upgrade() {
+                if ui.get_agent_attachment_picker_open() {
+                    ui.set_agent_attachment_picker_open(false);
+                    ui.set_file_browser_open(false);
+                }
                 let mut agent = ag.borrow_mut();
                 agent.close_chat();
                 sync_agent_ui(&ui, &agent, &fm.borrow());
@@ -3116,6 +3311,12 @@ fn main() -> Result<(), slint::PlatformError> {
         let fm = Rc::clone(&fm_state);
         ui.on_agent_choose_attachment(move || {
             if let Some(ui) = ui_weak.upgrade() {
+                if ui.get_agent_attachment_picker_open() {
+                    ui.set_agent_attachment_picker_open(false);
+                    ui.set_file_browser_open(false);
+                    return;
+                }
+
                 let agent = ag.borrow_mut();
                 let mut fs = fm.borrow_mut();
                 ui.set_agent_attachment_picker_open(true);
@@ -3351,6 +3552,21 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    let workflow_error_timer = Timer::default();
+    {
+        let ui_weak = ui.as_weak();
+        workflow_error_timer.start(TimerMode::Repeated, Duration::from_millis(100), move || {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            while let Ok((title, message)) = workflow_error_receiver.try_recv() {
+                ui.set_workflow_error_title(SharedString::from(title));
+                ui.set_workflow_error_message(SharedString::from(message));
+                ui.set_workflow_error_open(true);
+            }
+        });
+    }
+
     update_header_menu_region(false);
     header.show()?;
     ui.run()
@@ -3359,12 +3575,17 @@ fn main() -> Result<(), slint::PlatformError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_spatial_workflow_command, extract_presentations, parse_mrflow_stream_event,
-        systemctl_verb, take_ready_speech_chunks, validate_wayland_screenshot_session,
-        MrFlowStreamEvent,
+        build_spatial_workflow_command, capture_smithay_screenshot_to, extract_presentations,
+        parse_mrflow_stream_event, path_has_allowed_extension, systemctl_verb,
+        take_ready_speech_chunks, validate_wayland_screenshot_session, workflow_input_spec,
+        MrFlowStreamEvent, WorkflowInputSpec,
     };
     use std::ffi::OsStr;
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
     use std::path::Path;
+    use std::thread;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn command_args(command: &std::process::Command) -> Vec<String> {
         command
@@ -3431,7 +3652,48 @@ mod tests {
                 "workflow {workflow_id} must require an input file"
             );
         }
+
         assert!(build_spatial_workflow_command(9, None).is_err());
+    }
+
+    #[test]
+    fn workflow_picker_specs_filter_supported_media_extensions() {
+        let audio = workflow_input_spec(1).expect("Vocal Master needs an audio picker");
+        let stem_split = workflow_input_spec(2).expect("Stem Split needs an audio picker");
+        let suno = workflow_input_spec(3).expect("Suno 59s needs an audio picker");
+        let image = workflow_input_spec(5).expect("Background Remove needs an image picker");
+
+        assert_eq!(audio.extensions, stem_split.extensions);
+        assert_eq!(audio.extensions, suno.extensions);
+        assert!(path_has_allowed_extension(
+            Path::new("track.MP3"),
+            audio.extensions
+        ));
+        assert!(!path_has_allowed_extension(
+            Path::new("cover.png"),
+            audio.extensions
+        ));
+        assert!(path_has_allowed_extension(
+            Path::new("cover.JPEG"),
+            image.extensions
+        ));
+        assert!(!path_has_allowed_extension(
+            Path::new("track.wav"),
+            image.extensions
+        ));
+        assert!(workflow_input_spec(4).is_none());
+        assert!(workflow_input_spec(99).is_none());
+
+        let missing = Path::new("/no/such/file.wav");
+        assert!(super::validate_workflow_input(
+            missing,
+            WorkflowInputSpec {
+                title: "Test",
+                filter: "Audio files",
+                extensions: audio.extensions,
+            }
+        )
+        .is_err());
     }
 
     #[test]
@@ -3464,6 +3726,57 @@ mod tests {
         assert!(validate_wayland_screenshot_session(Some(OsStr::new("wayland-0"))).is_ok());
         assert!(validate_wayland_screenshot_session(Some(OsStr::new(""))).is_err());
         assert!(validate_wayland_screenshot_session(None).is_err());
+    }
+
+    #[test]
+    fn screenshot_uses_smithay_ipc_and_publishes_the_png_payload() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock should be after Unix epoch")
+            .as_nanos();
+        let test_dir = std::env::temp_dir().join(format!(
+            "flowork-screenshot-ipc-test-{}-{unique}",
+            std::process::id()
+        ));
+        let screenshots_dir = test_dir.join("screenshots");
+        std::fs::create_dir_all(&test_dir).expect("create isolated screenshot test directory");
+        let socket_path = test_dir.join("compositor.sock");
+        let source_path = test_dir.join("capture.png");
+        let png_bytes = [
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
+            0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0x9c, 0x63, 0x60, 0x60, 0x60, 0xf8, 0x0f, 0x00, 0x01, 0x04, 0x01, 0x00, 0x5f, 0xe5,
+            0xc3, 0x4b, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ];
+        std::fs::write(&source_path, png_bytes).expect("write compositor capture fixture");
+
+        let listener = UnixListener::bind(&socket_path).expect("bind compositor IPC test socket");
+        let source_path_for_server = source_path.clone();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept screenshot request");
+            let mut request = String::new();
+            BufReader::new(stream.try_clone().expect("clone screenshot request stream"))
+                .read_line(&mut request)
+                .expect("read screenshot request");
+            assert_eq!(request, "capture\n");
+
+            let response = serde_json::json!({
+                "ok": true,
+                "path": source_path_for_server,
+            });
+            writeln!(stream, "{response}").expect("reply with screenshot path");
+        });
+
+        let output_path = capture_smithay_screenshot_to(&socket_path, &screenshots_dir)
+            .expect("capture and publish screenshot through Smithay IPC");
+        server
+            .join()
+            .expect("screenshot IPC server should complete");
+
+        assert_eq!(std::fs::read(&output_path).unwrap(), png_bytes);
+        assert!(!source_path.exists());
+        std::fs::remove_dir_all(&test_dir).expect("remove isolated screenshot test directory");
     }
 
     #[test]

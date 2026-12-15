@@ -295,6 +295,8 @@ export component FloworkFileBrowser inherits Rectangle {
     // Location, filtering, and view state
     in property <string> current-dir: "";
     in property <string> current-folder-name: "";
+    in property <bool> selection-mode: false;
+    in property <string> selection-title: "";
     in property <[BreadcrumbItem]> breadcrumbs: [];
     in-out property <string> folder-search-query: "";
     in property <string> view-mode: "grid";
@@ -392,6 +394,8 @@ export component FloworkFileBrowser inherits Rectangle {
     callback toggle-hidden();
     callback clear-error();
     callback close-browser();
+    callback confirm-selection();
+    callback cancel-selection();
 
     public function focus-browser() {
         fm-keys.focus();
@@ -527,12 +531,13 @@ export component FloworkFileBrowser inherits Rectangle {
                             }
 
                             Text {
-                                text: "FILE MANAGER";
+                                text: root.selection-mode ? root.selection-title : "FILE MANAGER";
                                 color: FloworkTheme.text-primary;
                                 font-size: 14.5px;
                                 font-weight: 600;
                                 letter-spacing: 0.9px;
                                 vertical-alignment: center;
+                                overflow: elide;
                             }
                         }
 
@@ -542,6 +547,7 @@ export component FloworkFileBrowser inherits Rectangle {
 
                             // Inline folder search input matching reference
                             Rectangle {
+                                visible: !root.selection-mode;
                                 y: (parent.height - 32px) / 2;
                                 width: min(390px, max(190px, root.width * 0.34));
                                 height: 32px;
@@ -620,9 +626,27 @@ export component FloworkFileBrowser inherits Rectangle {
                                 }
                             }
 
+                            if root.selection-mode : ToolbarChip {
+                                label: "Use selected";
+                                active: true;
+                                is-enabled: root.selected-count == 1;
+                                triggered => { root.confirm-selection(); }
+                            }
+
+                            if root.selection-mode : ToolbarChip {
+                                label: "Cancel";
+                                triggered => { root.cancel-selection(); }
+                            }
+
                             ToolbarChip {
                                 label: "×";
-                                triggered => { root.close-browser(); }
+                                triggered => {
+                                    if (root.selection-mode) {
+                                        root.cancel-selection();
+                                    } else {
+                                        root.close-browser();
+                                    }
+                                }
                             }
                         }
                     }
@@ -686,11 +710,13 @@ export component FloworkFileBrowser inherits Rectangle {
                                         clicked => { root.navigate-to-path(crumb.path); }
                                     }
                                 }
+
                             }
                         }
 
                         // View Mode + Primary Actions Toolbar
                         HorizontalLayout {
+                            visible: !root.selection-mode;
                             spacing: 4px;
                             alignment: end;
 
@@ -1180,16 +1206,20 @@ export component FloworkFileBrowser inherits Rectangle {
                                     spacing: 8px;
 
                                     Text {
-                                        text: (root.folder-search-query != "" || root.active-tag-filter != "")
-                                            ? "No items match the active filter."
-                                            : "This folder is empty.";
+                                        text: root.selection-mode
+                                            ? "No files match this workflow's filter."
+                                            : (root.folder-search-query != "" || root.active-tag-filter != "")
+                                                ? "No items match the active filter."
+                                                : "This folder is empty.";
                                         color: FloworkTheme.text-secondary;
                                         font-size: 13.5px;
                                         horizontal-alignment: center;
                                     }
 
                                     Text {
-                                        text: "Right-click anywhere here or press Shift+F10 / Menu for folder actions.";
+                                        text: root.selection-mode
+                                            ? "Open another folder or cancel file selection."
+                                            : "Right-click anywhere here or press Shift+F10 / Menu for folder actions.";
                                         color: FloworkTheme.text-muted;
                                         font-size: 11.5px;
                                         horizontal-alignment: center;
