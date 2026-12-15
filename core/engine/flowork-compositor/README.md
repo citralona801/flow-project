@@ -111,6 +111,11 @@ If the executable is present but spawning it fails, that remains a warning and
 must be diagnosed. Do not use this compatibility switch as a fallback for
 Flowork's own shell or panel.
 
+For a bounded DRM build that explicitly needs XWayland compatibility, use
+`--no-default-features --features drm,xwayland-compat`. This retains the
+compatibility-only `x11rb` dependency but does not compile the nested Winit
+backend. Keep this feature off for the native-only DRM build.
+
 Shutdown diagnosis update (2026-12-15): Smithay's `LibSeatSession` holds a weak
 reference to the libseat owner, which is retained by its session notifier. The
 DRM runner previously removed that notifier before explicitly closing the DRM
